@@ -68,6 +68,14 @@ def _fetch_single_month(store, year, month):
                 b = int(c.blueComponent()  * 255)
                 color = f"rgb({r},{g},{b})"
         join_link = extract_join_link(notes + " " + location + " " + url_str)
+        # participation: 0=unknown,1=pending,2=accepted,3=declined,4=tentative
+        accepted = True
+        attendees = ev.attendees()
+        if attendees:
+            for a in attendees:
+                if a.isCurrentUser():
+                    accepted = (a.participantStatus() == 2)
+                    break
         events.append({
             "date":      start.strftime("%Y-%m-%d"),
             "title":     title,
@@ -77,6 +85,7 @@ def _fetch_single_month(store, year, month):
             "end_dt":    end.isoformat(),
             "color":     color,
             "join_link": join_link or "",
+            "accepted":  accepted,
         })
     return events
 
@@ -234,7 +243,7 @@ CSS = """
   --accent:     #007AFF;
   --today-bg:   #007AFF;
   --today-text: #ffffff;
-  --cal-past:   #c7c7cc;
+  --cal-past:   #8e8e93;
   --prog-bg:    rgba(0,0,0,0.07);
   --sel-bg:     rgba(0,122,255,0.10);
   --card-bg:    #ffffff;
@@ -242,14 +251,14 @@ CSS = """
 }
 html, body { background: var(--bg); }
 html.dark {
-  --bg:         #1c1c1e;
+  --bg:         #1a1a1a;
   --text:       #f2f2f7;
   --sub:        #8e8e93;
   --sep:        rgba(255,255,255,0.09);
   --hover:      rgba(255,255,255,0.07);
   --accent:     #0A84FF;
   --today-bg:   #0A84FF;
-  --cal-past:   #48484a;
+  --cal-past:   #8e8e93;
   --prog-bg:    rgba(255,255,255,0.1);
   --sel-bg:     rgba(10,132,255,0.15);
   --card-bg:    rgba(255,255,255,0.08);
@@ -416,19 +425,49 @@ body {
   gap: 5px;
 }
 .sec-pip { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.sec.now-sec {
+  background: rgba(52,199,89,0.12);
+  border-radius: 8px;
+  margin: 4px 8px 2px;
+  padding: 4px 10px;
+  color: #34C759;
+  letter-spacing: 0.3px;
+}
+.sec.now-sec .sec-pip { width: 7px; height: 7px; background: #34C759; }
+.next-up-card {
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  background: var(--card-bg);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px var(--card-shadow);
+}
+.next-up-label { font-size: 9px; font-weight: 700; letter-spacing: 0.5px; color: var(--accent); text-transform: uppercase; margin-bottom: 3px; }
+.next-up-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-up-sub { font-size: 10px; color: var(--sub); margin-top: 1px; }
 
 .ev {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 5px 14px;
-  min-height: 38px;
+  padding: 7px 14px;
+  min-height: 42px;
   border-radius: 6px;
   margin: 0 4px;
   cursor: default;
 }
 .ev.clickable { cursor: pointer; }
 .ev.clickable:hover { background: var(--hover); }
+.ev.pending {
+  opacity: 0.75;
+  background: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 3px,
+    rgba(128,128,128,0.2) 3px,
+    rgba(128,128,128,0.2) 5px
+  );
+}
+.ev.cal-link { cursor: context-menu; }
 .ev.active-card {
   background: var(--card-bg);
   border-radius: 10px;
@@ -627,13 +666,27 @@ function renderEvents(dateStr) {
     // group by live status
     var SEC_META = {
       past:  ['#c7c7cc', 'Earlier'],
-      now:   ['#34C759', 'Now'],
+      now:   ['#34C759', '🟢 In Progress'],
       soon:  ['#FF9500', 'Starting soon'],
       later: ['#8e8e93', 'Later today']
     };
     var ORDER = ['now','soon','later','past'];
     var groups = {};
     evs.forEach(function(ev){ (groups[ev.status] = groups[ev.status]||[]).push(ev); });
+
+    // Next Up card — first soon or later event
+    var nextEv = null;
+    ['soon','later'].forEach(function(s){ if (!nextEv && groups[s] && groups[s].length) nextEv = groups[s][0]; });
+    if (nextEv && !groups['now']) {
+      var nowMs = Date.now();
+      var startMs = new Date(nextEv.start_dt).getTime();
+      var diffMin = Math.round((startMs - nowMs) / 60000);
+      var diffStr = diffMin < 60 ? 'Starts in ' + diffMin + ' min' : 'Starts in ' + Math.round(diffMin/60*10)/10 + ' hr';
+      html += '<div class="next-up-card"><div class="next-up-label">Next Up</div>'
+        + '<div class="next-up-title">'+nextEv.title+'</div>'
+        + '<div class="next-up-sub">'+diffStr+'</div></div>';
+    }
+
     var first = true;
     var anchorSet = false;
     ORDER.forEach(function(sec){
@@ -641,10 +694,10 @@ function renderEvents(dateStr) {
       if (!first) html += '<div class="sep"></div>';
       first = false;
       var sm = SEC_META[sec];
-      // mark the first non-past section as the scroll anchor
       var anchorId = (!anchorSet && sec !== 'past') ? ' id="upcoming-anchor"' : '';
       if (anchorId) anchorSet = true;
-      html += '<div class="sec"'+anchorId+'><span class="sec-pip" style="background:'+sm[0]+'"></span>'+sm[1]+'</div>';
+      var nowCls = sec === 'now' ? ' now-sec' : '';
+      html += '<div class="sec'+nowCls+'"'+anchorId+'><span class="sec-pip" style="background:'+sm[0]+'"></span>'+sm[1]+'</div>';
       groups[sec].forEach(function(ev){ html += evRow(ev, sec === 'now'); });
     });
   } else {
@@ -656,16 +709,28 @@ function renderEvents(dateStr) {
 }
 
 function evRow(ev, bold) {
-  var boldCls   = bold ? ' bold' : '';
-  var cardCls   = bold ? ' active-card' : '';
-  var clickable = ev.join_link ? ' clickable' : '';
-  var onclick   = ev.join_link
+  var boldCls    = bold ? ' bold' : '';
+  var cardCls    = bold ? ' active-card' : '';
+  var pendingCls = ev.accepted ? '' : ' pending';
+  var clickable  = ev.join_link ? ' clickable' : '';
+  var onclick    = ev.join_link
     ? ' onclick="window.webkit.messageHandlers.join.postMessage(\''+ev.join_link+'\')"' : '';
   var arrow = ev.join_link ? '<span class="ev-arrow">↗</span>' : '';
-  return '<div class="ev'+cardCls+clickable+'"'+onclick+'>'
+  var dateParts = ev.date.split('-');
+  var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
+  var onctx = ' oncontextmenu="event.preventDefault();window.webkit.messageHandlers.join.postMessage(\''+gcalUrl+'\')"';
+  var timeStr;
+  if (bold) {
+    var endMs = new Date(ev.end_dt).getTime();
+    var remMin = Math.round((endMs - Date.now()) / 60000);
+    timeStr = remMin > 0 ? 'Ends in ' + remMin + ' min' : ev.start + ' – ' + ev.end;
+  } else {
+    timeStr = ev.start + ' – ' + ev.end;
+  }
+  return '<div class="ev'+cardCls+clickable+pendingCls+'"'+onclick+onctx+'>'
     + '<span class="ev-dot" style="background:'+ev.color+'"></span>'
     + '<div class="ev-body">'
-    + '<span class="ev-time">'+ev.start+' – '+ev.end+'</span>'
+    + '<span class="ev-time">'+timeStr+'</span>'
     + '<span class="ev-title'+boldCls+'">'+ev.title+'</span>'
     + '</div>'
     + arrow + '</div>';
