@@ -117,6 +117,118 @@ def fetch_month_events(store):
     all_events.sort(key=lambda e: e["start_dt"])
     return all_events
 
+def fetch_year_counts(store):
+    year  = datetime.date.today().year
+    start = datetime.datetime(year, 1, 1)
+    end   = datetime.datetime(year, 12, 31, 23, 59, 59)
+    ns_start = Foundation.NSDate.dateWithTimeIntervalSince1970_(start.timestamp())
+    ns_end   = Foundation.NSDate.dateWithTimeIntervalSince1970_(end.timestamp())
+    pred   = store.predicateForEventsWithStartDate_endDate_calendars_(ns_start, ns_end, None)
+    events = store.eventsMatchingPredicate_(pred) or []
+    counts = {}
+    for ev in events:
+        if ev.isAllDay():
+            continue
+        attendees = ev.attendees()
+        if attendees:
+            declined = False
+            for a in attendees:
+                if a.isCurrentUser() and a.participantStatus() == 3:
+                    declined = True
+                    break
+            if declined:
+                continue
+        ts = ev.startDate().timeIntervalSince1970()
+        d  = datetime.datetime.fromtimestamp(ts).date().isoformat()
+        counts[d] = counts.get(d, 0) + 1
+    return counts
+
+def build_year_html(counts, year, dark):
+    counts_json = __import__('json').dumps(counts)
+    bg_css  = "#1a1a1a" if dark else "#f2f2f7"
+    txt_css = "#e8e8e8" if dark else "#1c1c1e"
+    sub_css = "#888"    if dark else "#6e6e73"
+    return f"""<!DOCTYPE html>
+<html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  * {{ margin:0; padding:0; box-sizing:border-box; }}
+  html, body {{
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: {bg_css};
+    font-family: 'Menlo', 'SF Mono', monospace;
+    color: {txt_css};
+    border-radius: 14px;
+  }}
+  body {{
+    padding: 18px 20px 14px;
+    user-select: none; -webkit-user-select: none;
+  }}
+  #title {{ font-size:13px; font-weight:600; margin-bottom:12px; letter-spacing:0.4px; }}
+  #grid  {{ display:flex; gap:4px; align-items:flex-start; }}
+  .mc    {{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; }}
+  .ml    {{ font-size:10px; color:{sub_css}; margin-bottom:4px; letter-spacing:0.3px; }}
+  .mw    {{ display:flex; gap:2px; }}
+  .wc    {{ display:flex; flex-direction:column; gap:2px; }}
+  .day   {{ width:12px; height:12px; border-radius:2px; background:{'#1e3320' if dark else '#dce8dc'}; }}
+  .day.l1 {{ background:{'#1f5c27' if dark else '#a8d5a2'}; }}
+  .day.l2 {{ background:{'#2d8c3a' if dark else '#6abf69'}; }}
+  .day.l3 {{ background:{'#3ab84c' if dark else '#34a853'}; }}
+  .day.l4 {{ background:{'#4ddd62' if dark else '#1e7e34'}; }}
+  .day.today {{ outline:1.5px solid {'#aaffaa' if dark else '#1a6e2e'}; outline-offset:1px; }}
+  .day.empty {{ background:transparent; }}
+  #legend {{ display:flex; align-items:center; gap:6px; margin-top:12px; font-size:10px; color:{sub_css}; }}
+  #legend .day {{ width:10px; height:10px; }}
+</style></head><body>
+<div id="title"></div>
+<div id="grid"></div>
+<div id="legend">
+  Less
+  <div class="day"></div>
+  <div class="day l1"></div>
+  <div class="day l2"></div>
+  <div class="day l3"></div>
+  <div class="day l4"></div>
+  More
+</div>
+<script>
+var counts={counts_json}, year={year};
+var today=new Date().toISOString().slice(0,10);
+function lvl(n){{ return !n?'':n<=1?'l1':n<=3?'l2':n<=6?'l3':'l4'; }}
+function p(n){{ return n<10?'0'+n:''+n; }}
+var total=Object.values(counts).reduce(function(a,b){{return a+b;}},0);
+document.getElementById('title').textContent=year+': '+total+' meetings';
+var grid=document.getElementById('grid');
+var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+for(var m=0;m<12;m++){{
+  var col=document.createElement('div'); col.className='mc';
+  var lbl=document.createElement('div'); lbl.className='ml'; lbl.textContent=MONTHS[m]; col.appendChild(lbl);
+  var mw=document.createElement('div'); mw.className='mw';
+  var days=new Date(year,m+1,0).getDate(), fdow=new Date(year,m,1).getDay();
+  var weeks=[],wk=[];
+  for(var p2=0;p2<fdow;p2++) wk.push(null);
+  for(var d=1;d<=days;d++){{ wk.push(d); if(wk.length===7){{weeks.push(wk);wk=[];}} }}
+  if(wk.length) weeks.push(wk);
+  weeks.forEach(function(w){{
+    var wc=document.createElement('div'); wc.className='wc';
+    w.forEach(function(day){{
+      var c=document.createElement('div');
+      if(day===null){{ c.className='day empty'; }}
+      else{{
+        var iso=year+'-'+p(m+1)+'-'+p(day);
+        var n=counts[iso]||0, l=lvl(n);
+        c.className='day'+(l?' '+l:'')+(iso===today?' today':'');
+        if(n) c.title=iso+': '+n+' meeting'+(n>1?'s':'');
+      }}
+      wc.appendChild(c);
+    }});
+    mw.appendChild(wc);
+  }});
+  col.appendChild(mw); grid.appendChild(col);
+}}
+</script></body></html>"""
+
 def event_status_str(ev_dict, now):
     start = datetime.datetime.fromisoformat(ev_dict["start_dt"])
     end   = datetime.datetime.fromisoformat(ev_dict["end_dt"])
@@ -1193,6 +1305,10 @@ class HuddleDelegate(AppKit.NSObject):
         if event and event.type() == AppKit.NSEventTypeRightMouseUp:
             self._showContextMenu()
             return
+        # if year view is open, close it and return
+        if hasattr(self, '_year_win') and self._year_win and self._year_win.isVisible():
+            self._year_win.orderOut_(None)
+            return
         if self._pop.isShown():
             self._pop.performClose_(sender)
         else:
@@ -1206,15 +1322,17 @@ class HuddleDelegate(AppKit.NSObject):
     def _showContextMenu(self):
         menu = AppKit.NSMenu.alloc().init()
         prefsItem   = menu.addItemWithTitle_action_keyEquivalent_(
-            "Preferences",    objc.selector(self.menuPrefs_,   signature=b'v@:@'), "")
+            "Preferences",    objc.selector(self.menuPrefs_,    signature=b'v@:@'), "")
+        yearItem    = menu.addItemWithTitle_action_keyEquivalent_(
+            "Year View",      objc.selector(self.menuYearView_, signature=b'v@:@'), "")
         refreshItem = menu.addItemWithTitle_action_keyEquivalent_(
-            "Refresh",        objc.selector(self.menuRefresh_, signature=b'v@:@'), "")
+            "Refresh",        objc.selector(self.menuRefresh_,  signature=b'v@:@'), "")
         infoItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Get Info",       objc.selector(self.menuGetInfo_, signature=b'v@:@'), "")
+            "Get Info",       objc.selector(self.menuGetInfo_,  signature=b'v@:@'), "")
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Quit UpNext",    objc.selector(self.menuQuit_,    signature=b'v@:@'), "")
-        for item in [prefsItem, refreshItem, infoItem, quitItem]:
+            "Quit UpNext",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
+        for item in [prefsItem, yearItem, refreshItem, infoItem, quitItem]:
             item.setTarget_(self)
             item.setEnabled_(True)
         event = AppKit.NSApp.currentEvent()
@@ -1223,6 +1341,45 @@ class HuddleDelegate(AppKit.NSObject):
 
     def menuPrefs_(self, sender):
         self.showPrefsPanel()
+
+    def menuYearView_(self, sender):
+        self.showYearView()
+
+    @objc.python_method
+    def showYearView(self):
+        YEAR_W, YEAR_H = 780, 210
+        if not hasattr(self, '_year_win') or self._year_win is None:
+            sf = AppKit.NSScreen.mainScreen().frame()
+            x  = sf.origin.x + (sf.size.width  - YEAR_W) / 2
+            y  = sf.origin.y + (sf.size.height - YEAR_H) / 2 + 80
+            win = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+                Foundation.NSMakeRect(x, y, YEAR_W, YEAR_H),
+                AppKit.NSWindowStyleMaskBorderless,
+                AppKit.NSBackingStoreBuffered, False)
+            win.setOpaque_(False)
+            win.setBackgroundColor_(AppKit.NSColor.clearColor())
+            win.setMovableByWindowBackground_(True)
+            win.setHasShadow_(True)
+            win.setLevel_(AppKit.NSStatusWindowLevel)
+            win.setFloatingPanel_(True)
+            win.setBecomesKeyOnlyIfNeeded_(True)
+            wk_cfg = WebKit.WKWebViewConfiguration.alloc().init()
+            wv = WebKit.WKWebView.alloc().initWithFrame_configuration_(
+                Foundation.NSMakeRect(0, 0, YEAR_W, YEAR_H), wk_cfg)
+            wv.setDrawsBackground_(False)
+            wv.setValue_forKey_(AppKit.NSColor.clearColor(), "backgroundColor")
+            wv.setWantsLayer_(True)
+            wv.layer().setCornerRadius_(14.0)
+            wv.layer().setMasksToBounds_(True)
+            win.setContentView_(wv)
+            self._year_win = win
+            self._year_wv  = wv
+        dark   = (body_class(load_appearance_mode()) == "dark")
+        counts = fetch_year_counts(self._store) if self._store else {}
+        html   = build_year_html(counts, datetime.date.today().year, dark)
+        self._year_wv.loadHTMLString_baseURL_(html, None)
+        AppKit.NSApp.activateIgnoringOtherApps_(True)
+        self._year_win.makeKeyAndOrderFront_(None)
 
     def menuRefresh_(self, sender):
         if self._store:
