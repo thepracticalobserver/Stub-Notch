@@ -70,12 +70,16 @@ def _fetch_single_month(store, year, month):
         join_link = extract_join_link(notes + " " + location + " " + url_str)
         # participation: 0=unknown,1=pending,2=accepted,3=declined,4=tentative
         accepted = True
+        declined = False
         attendees = ev.attendees()
         if attendees:
             for a in attendees:
                 if a.isCurrentUser():
-                    accepted = (a.participantStatus() == 2)
+                    status = a.participantStatus()
+                    declined = (status == 3)
+                    accepted = (status == 2)
                     break
+        if declined: continue
         events.append({
             "date":      start.strftime("%Y-%m-%d"),
             "title":     title,
@@ -170,7 +174,9 @@ def make_menubar_icon(day):
 # ── appearance ─────────────────────────────────────────────────────────────────
 
 APPEARANCE_KEY = "UpNextAppearance"
-ALLDAY_KEY     = "UpNextShowAllDay"
+ALLDAY_KEY      = "UpNextShowAllDay"
+PILL_FONT_KEY   = "UpNextPillFont"
+PILL_STYLE_KEY  = "UpNextPillStyle"
 
 def load_show_allday():
     v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(ALLDAY_KEY)
@@ -178,6 +184,20 @@ def load_show_allday():
 
 def save_show_allday(val):
     Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(val, ALLDAY_KEY)
+
+def load_pill_font():
+    v = Foundation.NSUserDefaults.standardUserDefaults().stringForKey_(PILL_FONT_KEY)
+    return v if v in ("rounded", "mono") else "rounded"
+
+def save_pill_font(val):
+    Foundation.NSUserDefaults.standardUserDefaults().setObject_forKey_(val, PILL_FONT_KEY)
+
+def load_pill_style():
+    v = Foundation.NSUserDefaults.standardUserDefaults().stringForKey_(PILL_STYLE_KEY)
+    return v if v in ("dark", "light", "auto") else "dark"
+
+def save_pill_style(val):
+    Foundation.NSUserDefaults.standardUserDefaults().setObject_forKey_(val, PILL_STYLE_KEY)
 ACCENT_KEY     = "UpNextAccent"
 
 ACCENT_COLORS = {
@@ -197,6 +217,65 @@ def save_accent_color(name):
 def is_system_dark():
     eff = AppKit.NSApp.effectiveAppearance()
     return eff is not None and "Dark" in str(eff.name())
+
+def make_pill_image(title, time_str, state):
+    if load_pill_font() == "mono":
+        font = AppKit.NSFont.fontWithName_size_("Menlo-Regular", 10.5) or \
+               AppKit.NSFont.monospacedSystemFontOfSize_weight_(10.5, AppKit.NSFontWeightRegular)
+    else:
+        font = AppKit.NSFont.fontWithName_size_(".AppleSystemUIFontRounded-Regular", 11) or \
+               AppKit.NSFont.systemFontOfSize_weight_(11, AppKit.NSFontWeightMedium)
+    dot_color  = AppKit.NSColor.colorWithRed_green_blue_alpha_(0.2, 0.78, 0.35, 1.0)
+    style = load_pill_style()
+    if style == "auto":
+        dark = is_system_dark()
+    else:
+        dark = (style == "dark")
+    if dark:
+        text_color = AppKit.NSColor.whiteColor()
+        pill_color = AppKit.NSColor.colorWithRed_green_blue_alpha_(0.1, 0.1, 0.1, 0.92)
+    else:
+        text_color = AppKit.NSColor.colorWithRed_green_blue_alpha_(0.1, 0.1, 0.1, 1.0)
+        pill_color = AppKit.NSColor.colorWithRed_green_blue_alpha_(0.95, 0.95, 0.96, 0.95)
+
+    body_attrs = {AppKit.NSFontAttributeName: font,
+                  AppKit.NSForegroundColorAttributeName: text_color}
+    body_str = Foundation.NSAttributedString.alloc().initWithString_attributes_(
+                   f"{title} · {time_str}", body_attrs)
+
+    text_size = body_str.size()
+    dot_r  = 3.5          # circle radius
+    dot_gap = 5.0         # gap between dot and text
+    ph, pv = 8.0, 3.0
+
+    total_w = dot_r * 2 + dot_gap + text_size.width
+    H = text_size.height + pv * 2
+    W = total_w + ph * 2
+
+    img = AppKit.NSImage.alloc().initWithSize_(Foundation.NSMakeSize(W, H))
+    img.lockFocus()
+
+    # pill background
+    pill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+        Foundation.NSMakeRect(0, 0, W, H), H / 2, H / 2)
+    pill_color.setFill()
+    pill.fill()
+
+    # green circle dot — vertically centred in pill
+    dot_cx = ph + dot_r
+    dot_cy = H / 2
+    dot_rect = Foundation.NSMakeRect(dot_cx - dot_r, dot_cy - dot_r, dot_r * 2, dot_r * 2)
+    dot_path = AppKit.NSBezierPath.bezierPathWithOvalInRect_(dot_rect)
+    dot_color.setFill()
+    dot_path.fill()
+
+    # text — baseline aligned to pv
+    text_x = ph + dot_r * 2 + dot_gap
+    body_str.drawInRect_(Foundation.NSMakeRect(text_x, pv, text_size.width, text_size.height))
+
+    img.unlockFocus()
+    img.setTemplate_(False)
+    return img
 
 def body_class(mode):
     if mode == "dark":  return "dark"
@@ -718,7 +797,8 @@ function evRow(ev, bold) {
   var arrow = ev.join_link ? '<span class="ev-arrow">↗</span>' : '';
   var dateParts = ev.date.split('-');
   var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
-  var onctx = ' oncontextmenu="event.preventDefault();window.webkit.messageHandlers.join.postMessage(\''+gcalUrl+'\')"';
+  var ctxMsg = ev.join_link ? 'copy:'+ev.join_link : gcalUrl;
+  var onctx = ' oncontextmenu="event.preventDefault();window.webkit.messageHandlers.join.postMessage(\''+ctxMsg+'\')"';
   var timeStr;
   if (bold) {
     var endMs = new Date(ev.end_dt).getTime();
@@ -807,6 +887,10 @@ def generate_prefs_html(current_mode):
     p_accent_style = f'style="--accent:{pa};--today-bg:{pa}"'
     allday_on = load_show_allday()
     allday_chk = ' on' if allday_on else ''
+    cur_font = load_pill_font()
+    def fchk(f): return ' on' if cur_font == f else ''
+    cur_pstyle = load_pill_style()
+    def pschk(s): return ' on' if cur_pstyle == s else ''
     return f"""<!DOCTYPE html>
 <html class="{bc}" {p_accent_style}><head>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -825,11 +909,18 @@ def generate_prefs_html(current_mode):
 <div class="prefs-title" style="margin-top:4px">Events</div>
 <div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('allday:toggle')">
   <span class="mode-check{allday_chk}"></span>Show all-day events</div>
+<div class="prefs-title" style="margin-top:4px">Pill Font</div>
+<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillfont:rounded')">
+  <span class="mode-check{fchk('rounded')}"></span>Rounded</div>
+<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillfont:mono')">
+  <span class="mode-check{fchk('mono')}"></span>Mono</div>
+<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillstyle:toggle')">
+  <span class="mode-check{pschk('light')}"></span>Light pill</div>
 </body></html>"""
 
 
 PREFS_W   = 180
-PREFS_H   = 28 + 3 * 34 + 28 + 46 + 28 + 34  # + events section
+PREFS_H   = 28 + 3 * 34 + 28 + 46 + 28 + 2 * 34 + 28 + 2 * 34  # events(allday+lightpill) + pill font
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
 
@@ -858,6 +949,12 @@ def _zoom_native_url(https_url):
 class JoinHandler(AppKit.NSObject):
     def userContentController_didReceiveScriptMessage_(self, uc, msg):
         url_str = str(msg.body())
+        if url_str.startswith("copy:"):
+            link = url_str[5:]
+            pb = AppKit.NSPasteboard.generalPasteboard()
+            pb.clearContents()
+            pb.setString_forType_(link, AppKit.NSPasteboardTypeString)
+            return
         if not url_str.startswith("http"):
             return
         if 'zoom.us/j/' in url_str:
@@ -956,6 +1053,14 @@ class PrefsActionHandler(AppKit.NSObject):
             save_show_allday(not load_show_allday())
             self._delegate.applyAppearance_(load_appearance_mode())
             self._delegate.refreshPrefsPanel()
+        elif payload.startswith("pillfont:"):
+            save_pill_font(payload[9:])
+            self._delegate._update_icon()
+            self._delegate.refreshPrefsPanel()
+        elif payload == "pillstyle:toggle":
+            save_pill_style("light" if load_pill_style() != "light" else "dark")
+            self._delegate._update_icon()
+            self._delegate.refreshPrefsPanel()
 
 
 class HuddleDelegate(AppKit.NSObject):
@@ -992,7 +1097,7 @@ class HuddleDelegate(AppKit.NSObject):
         store.requestFullAccessToEventsWithCompletion_(handler)
 
         AppKit.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-            60.0, self, objc.selector(self.timerFired_, signature=b'v@:@'), None, True)
+            30.0, self, objc.selector(self.timerFired_, signature=b'v@:@'), None, True)
 
     def applyAppearance_(self, mode):
         self._vc.show_events(self._events)
@@ -1003,26 +1108,40 @@ class HuddleDelegate(AppKit.NSObject):
         today_str = now.date().isoformat()
         upcoming = [e for e in self._events if e['date'] == today_str]
         if not upcoming:
-            return ""
+            return None
         upcoming.sort(key=lambda e: e['start_dt'])
         for e in upcoming:
             start = datetime.datetime.fromisoformat(e['start_dt'])
             end   = datetime.datetime.fromisoformat(e['end_dt'])
+            title = e['title'][:20] + ('…' if len(e['title']) > 20 else '')
             if start <= now <= end:
-                return "now"
+                rem = int((end - now).total_seconds() / 60)
+                if rem <= 0:
+                    continue
+                return ("now", title, f"{rem}m left")
             if start > now:
                 delta = int((start - now).total_seconds() / 60)
-                if delta <= 15:
-                    return f"{delta}m"
-                return ""
-        return ""
+                if delta <= 30:
+                    return ("soon", title, f"{delta}m")
+                return None
+        return None
 
+    @objc.python_method
     def _update_icon(self):
         today = datetime.date.today()
         if today.day != self._icon_day:
             self._icon_day = today.day
             self._si.button().setImage_(make_menubar_icon(today.day))
-        self._si.button().setTitle_("")
+        info = self._countdown_label()
+        if info:
+            state, title, time_str = info
+            pill = make_pill_image(title, time_str, state)
+            self._si.button().setImage_(pill)
+            self._si.button().setTitle_("")
+            self._icon_day = None  # force calendar icon refresh next tick
+        else:
+            self._si.button().setImage_(make_menubar_icon(today.day))
+            self._si.button().setTitle_("")
 
     def showEvents(self):
         h = self._vc.show_events(self._events)
@@ -1086,14 +1205,16 @@ class HuddleDelegate(AppKit.NSObject):
     @objc.python_method
     def _showContextMenu(self):
         menu = AppKit.NSMenu.alloc().init()
-        prefsItem = menu.addItemWithTitle_action_keyEquivalent_(
-            "Preferences", objc.selector(self.menuPrefs_, signature=b'v@:@'), "")
-        infoItem  = menu.addItemWithTitle_action_keyEquivalent_(
-            "Get Info",    objc.selector(self.menuGetInfo_, signature=b'v@:@'), "")
+        prefsItem   = menu.addItemWithTitle_action_keyEquivalent_(
+            "Preferences",    objc.selector(self.menuPrefs_,   signature=b'v@:@'), "")
+        refreshItem = menu.addItemWithTitle_action_keyEquivalent_(
+            "Refresh",        objc.selector(self.menuRefresh_, signature=b'v@:@'), "")
+        infoItem    = menu.addItemWithTitle_action_keyEquivalent_(
+            "Get Info",       objc.selector(self.menuGetInfo_, signature=b'v@:@'), "")
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
-        quitItem  = menu.addItemWithTitle_action_keyEquivalent_(
-            "Quit UpNext", objc.selector(self.menuQuit_, signature=b'v@:@'), "")
-        for item in [prefsItem, infoItem, quitItem]:
+        quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
+            "Quit UpNext",    objc.selector(self.menuQuit_,    signature=b'v@:@'), "")
+        for item in [prefsItem, refreshItem, infoItem, quitItem]:
             item.setTarget_(self)
             item.setEnabled_(True)
         event = AppKit.NSApp.currentEvent()
@@ -1102,6 +1223,13 @@ class HuddleDelegate(AppKit.NSObject):
 
     def menuPrefs_(self, sender):
         self.showPrefsPanel()
+
+    def menuRefresh_(self, sender):
+        if self._store:
+            self._events = fetch_month_events(self._store)
+        self._update_icon()
+        if self._pop.isShown():
+            self.showEvents()
 
     def menuGetInfo_(self, sender):
         AppKit.NSApp.activateIgnoringOtherApps_(True)
