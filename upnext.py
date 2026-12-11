@@ -1107,15 +1107,16 @@ function renderEvents(dateStr) {
 }
 
 function evRow(ev, mode) {
+  var zoomLink = (ev.join_link && ev.join_link.indexOf('zoom.us') >= 0) ? ev.join_link : '';   // only Zoom is joined from here
   var inv = (mode === 'now' || mode === 'next');
   var cls = 'tk' + (inv ? ' inv' : '') + (ev.accepted ? '' : ' pending') + ' clickable';
-  var openMsg = ev.join_link ? ev.join_link
+  var openMsg = zoomLink ? zoomLink
     : (ev.reminder ? 'x-apple-reminderkit://'
     : 'caldate:' + ev.start_dt);
   var onclick = ' onclick="window.webkit.messageHandlers.join.postMessage(\''+openMsg+'\')"';
   var dateParts = ev.date.split('-');
   var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
-  var ctxMsg = ev.join_link ? 'copy:'+ev.join_link : 'prefs:open';
+  var ctxMsg = zoomLink ? 'copy:'+zoomLink : 'prefs:open';
   var onctx = ' oncontextmenu="event.preventDefault();window.webkit.messageHandlers.join.postMessage(\''+ctxMsg+'\')"';
 
   var foot, bar = '';
@@ -1137,7 +1138,7 @@ function evRow(ev, mode) {
 
   var dotCls = 'tk-dot' + (lum(ev.color) > 0.62 ? ' dk' : '');
   var stubTime = ev.all_day ? 'ALL DAY' : hhmm(ev.start_dt);
-  var arrow = ev.join_link ? '<span class="tk-arrow">↗</span>' : '';
+  var arrow = zoomLink ? '<span class="tk-arrow">↗</span>' : '';
   var i = Math.min(rowIndex++, 8);
   return '<div class="row'+(inv ? ' hi' : '')+(mode === 'past' ? ' past' : '')+'" style="--i:'+i+';--c:'+ev.color+'">'
     + '<div class="rail"><i></i></div>'
@@ -1356,16 +1357,6 @@ class JoinHandler(AppKit.NSObject):
             native = 'msteams:' + url_str[len('https:'):]
             AppKit.NSWorkspace.sharedWorkspace().openURL_(
                 Foundation.NSURL.URLWithString_(native))
-            return
-        if 'meet.google.com/' in url_str:
-            ns_url   = Foundation.NSURL.URLWithString_(url_str)
-            home     = Foundation.NSHomeDirectory()
-            app_path = home + "/Applications/Chrome Apps.localized/Google Meet.app"
-            app_url  = Foundation.NSURL.fileURLWithPath_(app_path)
-            cfg      = AppKit.NSWorkspaceOpenConfiguration.configuration()
-            AppKit.NSWorkspace.sharedWorkspace()\
-                .openURLs_withApplicationAtURL_configuration_completionHandler_(
-                    [ns_url], app_url, cfg, None)
             return
         AppKit.NSWorkspace.sharedWorkspace().openURL_(
             Foundation.NSURL.URLWithString_(url_str))
