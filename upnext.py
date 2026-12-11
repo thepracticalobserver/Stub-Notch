@@ -1668,6 +1668,171 @@ class BatteryView(AppKit.NSView):
             bolt.fill()
 
 
+class ChargeView(AppKit.NSView):
+    """The pop-out beside the notch while charging: a battery with a moving shine on the left, the percent on the right."""
+    k = 0.0          # 0 is the notch, 1 is fully extended
+    phase = 0.0      # 0..1 loop of the charging shine
+    pct = 0
+    nw = 185.0
+
+    def drawRect_(self, rect):
+        P = Foundation.NSMakePoint
+        R = Foundation.NSMakeRect
+        b = self.bounds()
+        W, H = b.size.width, b.size.height
+        w = self.nw + (W - self.nw) * self.k
+        x0 = (W - w) / 2
+        r = 11.0
+        path = AppKit.NSBezierPath.bezierPath()
+        path.moveToPoint_(P(x0, H)); path.lineToPoint_(P(x0 + w, H))
+        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0 + w, 0), P(x0, 0), r)
+        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0, 0), P(x0, H), r)
+        path.closePath()
+        AppKit.NSColor.blackColor().setFill()
+        path.fill()
+        a = max(0.0, min(1.0, (self.k - 0.7) / 0.3))
+        if a <= 0:
+            return
+        ear = (W - self.nw) / 2
+        # battery on the left
+        cx = ear / 2
+        bw, bh = 26.0, 12.0
+        bx, by = cx - bw / 2 - 1, round((H - bh) / 2)
+        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, a)
+        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5, 3.5)
+        outline.setLineWidth_(1.0)
+        AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setStroke()
+        outline.stroke()
+        AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setFill()
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + bw + 0.6, by + bh / 2 - 2.0, 1.5, 4.0), 0.7, 0.7).fill()
+        inset = 1.8
+        iw, ih = bw - 2 * inset, bh - 2 * inset
+        fw = max(ih, iw * min(100, max(0, self.pct)) / 100.0)
+        inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + inset, by + inset, fw, ih), 2.0, 2.0)
+        green.setFill()
+        inner.fill()
+        # the shine sweeping across the charge
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        inner.addClip()
+        sx = bx + inset - 10 + (fw + 20) * self.phase
+        grad = AppKit.NSGradient.alloc().initWithColors_([
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0),
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.55 * a),
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
+        grad.drawInRect_angle_(R(sx, by, 10.0, bh), 0.0)
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+        # bolt, breathing gently
+        import math
+        pulse = 0.8 + 0.2 * math.sin(self.phase * 2 * math.pi)
+        mx, my = bx + bw / 2, by + bh / 2
+        bolt = AppKit.NSBezierPath.bezierPath()
+        bolt.moveToPoint_(P(mx + 1.2, my + 4.4)); bolt.lineToPoint_(P(mx - 2.6, my - 0.2))
+        bolt.lineToPoint_(P(mx - 0.4, my - 0.2)); bolt.lineToPoint_(P(mx - 1.2, my - 4.4))
+        bolt.lineToPoint_(P(mx + 2.6, my + 0.2)); bolt.lineToPoint_(P(mx + 0.4, my + 0.2))
+        bolt.closePath()
+        AppKit.NSColor.colorWithWhite_alpha_(1.0, a * pulse).setFill()
+        bolt.fill()
+        # percent on the right
+        txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+                 AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
+        size = txt.sizeWithAttributes_(attrs)
+        rx = W - ear / 2
+        txt.drawAtPoint_withAttributes_(P(rx - size.width / 2, (H - size.height) / 2), attrs)
+
+
+class ChargePill:
+    """Briefly widens the notch when the charger is connected."""
+    EAR = 84.0
+    EXPAND, HOLD, COLLAPSE = 0.38, 2.3, 0.32   # 3.0 s in all
+
+    def __init__(self, host):
+        self._host = host
+        self._panel = None
+        self._view = None
+        self._timer = None
+
+    def _build(self, W, H):
+        self._panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            Foundation.NSMakeRect(0, 0, W, H), AppKit.NSWindowStyleMaskBorderless | (1 << 7),
+            AppKit.NSBackingStoreBuffered, False)
+        self._panel.setOpaque_(False)
+        self._panel.setBackgroundColor_(AppKit.NSColor.clearColor())
+        self._panel.setHasShadow_(False)
+        self._panel.setLevel_(102)
+        self._panel.setIgnoresMouseEvents_(True)
+        self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                           | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+                                           | AppKit.NSWindowCollectionBehaviorStationary)
+        self._view = ChargeView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, W, H))
+        self._panel.setContentView_(self._view)
+
+    def show(self, pct):
+        sc = notch_screen()
+        if sc is None or not has_notch(sc) or self._host._shown:
+            return
+        nx, nw, nh = notch_rect(sc)
+        W, H = nw + 2 * self.EAR, nh
+        if self._panel is None:
+            self._build(W, H)
+        self._stop()
+        f = sc.frame()
+        scale = sc.backingScaleFactor()
+        ox = round((nx + nw / 2 - W / 2) * scale) / scale
+        self._panel.setFrame_display_(Foundation.NSMakeRect(ox, f.origin.y + f.size.height - H, W, H), False)
+        self._view.setFrame_(Foundation.NSMakeRect(0, 0, W, H))
+        self._view.nw, self._view.pct, self._view.k, self._view.phase = nw, pct, 0.0, 0.0
+        self._panel.orderFrontRegardless()
+        import time as _t
+        t0 = _t.time()
+        total = self.EXPAND + self.HOLD + self.COLLAPSE
+        def tick(_t_):
+            if self._host._shown:
+                self._stop(); return
+            t = _t.time() - t0
+            if t >= total:
+                self._stop(); return
+            if t < self.EXPAND:
+                u = t / self.EXPAND; k = 1 - (1 - u) ** 4
+            elif t < self.EXPAND + self.HOLD:
+                k = 1.0
+            else:
+                u = (t - self.EXPAND - self.HOLD) / self.COLLAPSE
+                k = 1 - (u * u * (3 - 2 * u))
+            self._view.k = k
+            self._view.phase = (t % 1.3) / 1.3
+            self._view.setNeedsDisplay_(True)
+        self._timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1 / 60.0, True, tick)
+        Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
+
+    def _stop(self):
+        if self._timer is not None:
+            self._timer.invalidate(); self._timer = None
+        if self._panel is not None:
+            self._panel.orderOut_(None)
+
+
+def watch_power(callback):
+    """Calls callback() on the main thread whenever the power source or charge changes."""
+    try:
+        import ctypes
+        iok = ctypes.CDLL("/System/Library/Frameworks/IOKit.framework/IOKit")
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+        cb = CB(lambda ctx: callback())
+        iok.IOPSNotificationCreateRunLoopSource.restype = ctypes.c_void_p
+        iok.IOPSNotificationCreateRunLoopSource.argtypes = [CB, ctypes.c_void_p]
+        src = iok.IOPSNotificationCreateRunLoopSource(cb, None)
+        cf.CFRunLoopGetMain.restype = ctypes.c_void_p
+        cf.CFRunLoopAddSource.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        mode = ctypes.c_void_p.in_dll(cf, "kCFRunLoopCommonModes")
+        cf.CFRunLoopAddSource(cf.CFRunLoopGetMain(), src, mode)
+        return (cb, src)       # keep both alive
+    except Exception:
+        t = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(3.0, True, lambda _t: callback())
+        return t
+
+
 class Hotspot(AppKit.NSView):
     """Invisible click target over the notch. Also stands in for the status item button."""
     def initWithDelegate_(self, delegate):
@@ -1869,6 +2034,22 @@ class NotchHost:
     def refresh_battery(self):
         self._battery.set_info(read_battery())
 
+    def _power_changed(self):
+        b = read_battery()
+        if not b:
+            return
+        pct, plugged = b
+        self._battery.set_info(b)
+        if plugged and not self._plugged:
+            self._charge.show(pct)
+        self._plugged = plugged
+
+    def start_charge_watch(self):
+        b = read_battery()
+        self._plugged = bool(b and b[1])
+        self._charge = ChargePill(self)
+        self._power_watch = watch_power(self._power_changed)
+
     def _animate(self, opening, tok, done):
         import time as _t
         t0 = _t.time()
@@ -2017,6 +2198,7 @@ class HuddleDelegate(AppKit.NSObject):
             self._host = NotchHost(self, self._vc)
             self._si   = self._host
             self._pop  = self._host
+            self._host.start_charge_watch()
             self._update_icon()
         else:
             self._si = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
