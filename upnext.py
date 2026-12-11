@@ -979,7 +979,20 @@ function renderEvents(dateStr) {
     ? '<div class="events-day-lbl today-lbl"><span class="today-pill">TODAY</span></div>'
     : '<div class="events-day-lbl">' + lbl + '</div>';
 
-  if (isToday) {
+  var wide = document.documentElement.classList.contains('wide');
+  if (isToday && wide) {
+    // chronological, with the page scrolled so the first event that has not finished sits at the top
+    var nextW = null;
+    var anyNow = evs.some(function(e){ return e.status === 'now'; });
+    if (!anyNow) evs.forEach(function(e){ if (!nextW && (e.status === 'soon' || e.status === 'later')) nextW = e; });
+    var anchored = false;
+    evs.forEach(function(ev){
+      var mode = ev.status === 'now' ? 'now' : (ev === nextW ? 'next' : (ev.status === 'past' ? 'past' : ''));
+      var row = evRow(ev, mode);
+      if (!anchored && ev.status !== 'past') { row = row.replace('<div class="row', '<div id="upcoming-anchor" class="row'); anchored = true; }
+      html += row;
+    });
+  } else if (isToday) {
     var SEC_NAMES = { now: 'In progress', soon: 'Starting soon', later: 'Later today', past: 'Earlier' };
     var ORDER = ['now','soon','later','past'];
     var groups = {};
@@ -1008,6 +1021,13 @@ function renderEvents(dateStr) {
   }
 
   pane.innerHTML = html;
+  var an = document.getElementById('upcoming-anchor');
+  if (wide && isToday && an) {
+    var top = an.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTop = Math.max(0, top - 39);
+  } else {
+    pane.scrollTop = 0;
+  }
 }
 
 function evRow(ev, mode) {
