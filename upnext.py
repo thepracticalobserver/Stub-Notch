@@ -773,7 +773,9 @@ html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px;
 html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
-html.wide .empty-msg { padding: 6px 0 0; }
+html.wide .empty-msg { padding: 2px 0 0; gap: 2px; }
+html.wide .empty-ic { display: none; }
+html.wide .empty-msg b { font-size: 12px; white-space: nowrap; }
 html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
 html.wide .tk { margin: 0 0 2px; background: transparent; border: none; border-radius: 9px; min-height: 30px; align-items: center; }
