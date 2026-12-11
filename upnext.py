@@ -632,7 +632,9 @@ body {
   transform: scale(0.94); transition: transform 0.18s cubic-bezier(.3,1.5,.5,1), background 0.15s;
 }
 .sd:hover .sd-num { background: var(--hover); }
-.sd.today .sd-num { box-shadow: inset 0 0 0 1.5px var(--text); }
+.sd.today .sd-num { position: relative; }
+.sd.today .sd-num::after { content: ''; position: absolute; inset: 0; border: 1.5px solid var(--text); border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+.sd.today.sel .sd-num::after { display: none; }
 .sd.sel .sd-num { background: var(--text); color: var(--bg); transform: scale(1); box-shadow: none; }
 .sd-dots { margin-top: 7px; height: 10px; display: flex; gap: 1px; }
 .sd-dots .tk-dot { width: 9px; height: 9px; font-size: 6px; }
@@ -781,6 +783,7 @@ html.wide .left { display: flex; flex-direction: column; width: 214px; flex-shri
 html.wide .hdr { margin: 0 0 6px; padding: 6px 0 7px; border-bottom: 1px solid var(--line); }
 html.wide .hdr-greeting { font-size: 15px; letter-spacing: -0.5px; }
 html.wide .cal-wrap { margin: 0; }
+html.wide .cal-grid { grid-template-columns: repeat(7, 30px); width: 210px; }
 html.wide .cal-head { position: absolute; top: 6px; right: 0; margin: 0; gap: 0; }
 html.wide .cal-month-lbl { display: none; }
 html.wide .cal-nav { border: none; width: 18px; height: 18px; font-size: 16px; color: var(--sub); padding: 0 0 3px; }
