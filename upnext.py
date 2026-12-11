@@ -1323,12 +1323,19 @@ class NotchBox(AppKit.NSView):
     progress = 1.0
     notch_w  = 185.0
     band     = 34.0
+    edge     = False   # no notch on this screen: grow out of the top edge instead of out of a notch shape
 
     def geometry(self):
         """(x0, y0, width, height, top radius, bottom radius) of the shape at the current progress, anchored top centre."""
         W = self.bounds().size.width
         H = self.bounds().size.height
         k = self.progress
+        if self.edge:
+            sw = 180.0 + (W - 180.0) * k
+            sh = H * k
+            tr = NOTCH_TOP_R * k
+            br = min(NOTCH_BOT_R * k, sh / 2)
+            return (W - sw) / 2, H - sh, sw, sh, tr, br
         tr = 6.0 + (NOTCH_TOP_R - 6.0) * k
         br = 14.0 + (NOTCH_BOT_R - 14.0) * k
         sw = (self.notch_w + 2 * 6.0) + (W - (self.notch_w + 2 * 6.0)) * k
@@ -1338,6 +1345,8 @@ class NotchBox(AppKit.NSView):
 
     def drawRect_(self, rect):
         x0, y0, sw, sh, tr, br = self.geometry()
+        if sh < 1.0:
+            return
         P = lambda x, y: Foundation.NSMakePoint(x0 + x, y0 + y)
         path = AppKit.NSBezierPath.bezierPath()
         K = 0.62   # handle length toward the corner: longer than a circle's 0.55, so the curve eases in and out
@@ -1667,6 +1676,7 @@ class NotchHost:
         self._band = band
         self._box.notch_w = w
         self._box.band = band
+        self._box.edge = not has_notch(sc)
         self._box.progress = 0.0
         self._panel.setFrame_display_(Foundation.NSMakeRect(x + w / 2 - pw / 2, top - ph, pw, ph), False)   # notch_rect's x is already in screen coordinates
         self._layout(pw, ph)
@@ -1687,7 +1697,7 @@ class NotchHost:
         self._monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskLeftMouseDown | AppKit.NSEventMaskRightMouseDown, outside)
 
-    AUTO_HIDE = 5.0   # seconds with the pointer away from the panel before it closes itself
+    AUTO_HIDE = 2.0   # seconds with the pointer away from the panel before it closes itself
 
     def _start_auto_hide(self):
         import time as _t
