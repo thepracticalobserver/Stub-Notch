@@ -1785,10 +1785,27 @@ class ChargePill:
         self._panel.setContentView_(self._view)
 
     def show(self, pct, low=False):
-        sc = notch_screen()
-        if sc is None or not has_notch(sc) or self._host._shown:
+        if self._host._shown:
             return
-        nx, nw, nh = notch_rect(sc)
+        # the screen the pointer is on, else the notched one
+        sc = None
+        mp = AppKit.NSEvent.mouseLocation()
+        for cand in AppKit.NSScreen.screens():
+            fr = cand.frame()
+            if fr.origin.x <= mp.x <= fr.origin.x + fr.size.width and fr.origin.y <= mp.y <= fr.origin.y + fr.size.height:
+                sc = cand
+                break
+        if sc is None:
+            sc = notch_screen()
+        if sc is None:
+            return
+        if has_notch(sc):
+            nx, nw, nh = notch_rect(sc)
+        else:
+            # no notch here: hang the same pill from the top edge, with a short gap in the middle
+            f0 = sc.frame()
+            nw, nh = 120.0, 34.0
+            nx = f0.origin.x + (f0.size.width - nw) / 2
         W, H = nw + 2 * self.EAR, math.ceil(nh) + 1.0
         if self._panel is None:
             self._build(W, H)
