@@ -1677,6 +1677,7 @@ class ChargeView(AppKit.NSView):
     phase = 0.0      # 0..1 loop of the charging shine
     pct = 0
     nw = 185.0
+    edge = False     # no notch on this screen: grow out of the top edge instead of widening a notch
     scale = 2.0      # backing scale of the screen this pill is on, so everything can sit on whole device pixels
     low = False      # low-battery alert: red battery, no bolt, no shine
     nh = 33.5        # height of the notch itself; the view is a little taller so the black reaches past the screen's top edge
@@ -1686,12 +1687,22 @@ class ChargeView(AppKit.NSView):
         R = Foundation.NSMakeRect
         b = self.bounds()
         W, H = b.size.width, b.size.height
-        w = self.nw + (W - self.nw) * self.k
+        if self.edge:
+            # starts as a hairline at the top edge, widens and drops down; the exit runs the same way backwards
+            kh = min(1.0, self.k / 0.55)
+            kh = kh * kh * (3 - 2 * kh)
+            hh = self.nh * kh
+            w = self.nw * 0.5 + (W - self.nw * 0.5) * self.k
+        else:
+            hh = self.nh
+            w = self.nw + (W - self.nw) * self.k
         x0 = (W - w) / 2
-        r = 11.0
+        r = min(11.0, hh / 2)
         path = AppKit.NSBezierPath.bezierPath()
         path.moveToPoint_(P(x0, H)); path.lineToPoint_(P(x0 + w, H))
-        yb = H - self.nh
+        yb = H - hh
+        if hh <= 0.5:
+            return
         path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0 + w, yb), P(x0, yb), r)
         path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0, yb), P(x0, H), r)
         path.closePath()
@@ -1813,6 +1824,7 @@ class ChargePill:
             view.scale = scale
             view.nw, view.nh, view.pct, view.k, view.phase = nw, nh, pct, 0.0, 0.0
             view.low = low
+            view.edge = not has_notch(sc)
             panel.orderFrontRegardless()
             shown.append(view)
         if not shown:
