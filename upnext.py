@@ -1838,7 +1838,7 @@ class ChargePill:
         import time as _t
         t0 = _t.time()
         total = self.EXPAND + self.HOLD + self.COLLAPSE
-        def tick(_t_):
+        def step(view):
             if self._host._shown:
                 self._stop(); return
             t = _t.time() - t0
@@ -1851,16 +1851,31 @@ class ChargePill:
             else:
                 u = (t - self.EXPAND - self.HOLD) / self.COLLAPSE
                 k = 1 - (u * u * (3 - 2 * u))
-            for v in shown:
-                v.k = k
-                v.phase = (t % 1.3) / 1.3
-                v.setNeedsDisplay_(True)
-        self._timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1 / 60.0, True, tick)
-        Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
+            view.k = k
+            view.phase = (t % 1.3) / 1.3
+            view.setNeedsDisplay_(True)
+        # one display link per screen, so each pill moves in step with its own display's refresh
+        self._links = []
+        self._tickers = []
+        fallback = False
+        for v in shown:
+            if hasattr(v, 'displayLinkWithTarget_selector_'):
+                tk = Ticker.alloc().initWithBlock_(lambda _l, v=v: step(v))
+                link = v.displayLinkWithTarget_selector_(tk, objc.selector(tk.tick_, signature=b'v@:@'))
+                link.addToRunLoop_forMode_(Foundation.NSRunLoop.mainRunLoop(), Foundation.NSRunLoopCommonModes)
+                self._tickers.append(tk); self._links.append(link)
+            else:
+                fallback = True
+        if fallback:
+            self._timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1 / 60.0, True, lambda _t_: [step(v) for v in shown])
+            Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
 
     def _stop(self, hide=True):
         if self._timer is not None:
             self._timer.invalidate(); self._timer = None
+        for link in getattr(self, '_links', []):
+            link.invalidate()
+        self._links = []
         if hide:
             for panel, _v in self._items.values():
                 panel.orderOut_(None)
