@@ -1438,6 +1438,16 @@ class Hotspot(AppKit.NSView):
             self, None)
         self.addTrackingArea_(ta)
     _armed = True   # after a close, the pointer must leave the notch before hover can open it again
+    @objc.python_method
+    def install_tracking(self):
+        """AppKit never asked for tracking areas on this view, so hover did nothing: add one explicitly."""
+        for ta in list(self.trackingAreas()):
+            self.removeTrackingArea_(ta)
+        ta = AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+            self.bounds(),
+            AppKit.NSTrackingMouseEnteredAndExited | AppKit.NSTrackingActiveAlways | AppKit.NSTrackingInVisibleRect,
+            self, None)
+        self.addTrackingArea_(ta)
     def mouseEntered_(self, event):
         self._cancel_dwell()
         if not self._armed:
@@ -1532,6 +1542,7 @@ class NotchHost:
             btn = Hotspot.alloc().initWithDelegate_(self._delegate)
             btn.setFrame_(Foundation.NSMakeRect(0, 0, w, h))
             hp.setContentView_(btn)
+            btn.install_tracking()
             hp.orderFrontRegardless()
             self._hots.append(hp)
         self._active = self._hots[0].contentView() if self._hots else None
