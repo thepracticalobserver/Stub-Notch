@@ -5,7 +5,7 @@ APP_NAME = "Stub"
 
 OPTIONS = {
     "argv_emulation": False,
-    "iconfile": "resources/UpNext.icns",
+    "iconfile": "resources/Stub.icns",
     "plist": {
         "CFBundleName":               APP_NAME,
         "CFBundleDisplayName":        APP_NAME,

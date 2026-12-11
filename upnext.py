@@ -2000,6 +2000,13 @@ class HuddleDelegate(AppKit.NSObject):
         if not ud.boolForKey_(LOGIN_ASKED_KEY):
             ud.setBool_forKey_(True, LOGIN_ASKED_KEY)
             set_login(True)
+        else:
+            # if the app was moved, re-register so the login item points at the new location
+            here = str(Foundation.NSBundle.mainBundle().bundlePath())
+            if ud.stringForKey_("UpNextLoginPath") != here and login_enabled():
+                set_login(False)
+                set_login(True)
+        ud.setObject_forKey_(str(Foundation.NSBundle.mainBundle().bundlePath()), "UpNextLoginPath")
 
         self._vc = PopoverVC.alloc().init()
         self._vc.loadView()
