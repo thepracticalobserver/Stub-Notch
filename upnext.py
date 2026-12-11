@@ -1577,6 +1577,43 @@ class Hotspot(AppKit.NSView):
     def setTitle_(self, t): pass
 
 
+class PillView(AppKit.NSView):
+    """A small black tab that extends the closed notch sideways with the next meeting's countdown."""
+    _state = "soon"
+    _text = ""
+
+    def set_info(self, state, text):
+        self._state, self._text = state, text
+        self.setNeedsDisplay_(True)
+
+    def text_width(self):
+        return AppKit.NSString.stringWithString_(self._text).sizeWithAttributes_(self._attrs()).width
+
+    def _attrs(self):
+        return {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.5, 0.45),
+                AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0)}
+
+    def drawRect_(self, rect):
+        b = self.bounds()
+        W, H = b.size.width, b.size.height
+        r = 12.0
+        P = Foundation.NSMakePoint
+        path = AppKit.NSBezierPath.bezierPath()
+        path.moveToPoint_(P(0, H)); path.lineToPoint_(P(0, 0))
+        path.lineToPoint_(P(W - r, 0))
+        path.curveToPoint_controlPoint1_controlPoint2_(P(W, r), P(W - r * 0.45, 0), P(W, r * 0.45))
+        path.lineToPoint_(P(W, H)); path.closePath()
+        AppKit.NSColor.blackColor().setFill()
+        path.fill()
+        col = (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0) if self._state == "now"
+               else AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.62, 0.20, 1.0))
+        col.setFill()
+        AppKit.NSBezierPath.bezierPathWithOvalInRect_(Foundation.NSMakeRect(14.0, H / 2 - 3.0, 6.0, 6.0)).fill()
+        t = AppKit.NSString.stringWithString_(self._text)
+        sz = t.sizeWithAttributes_(self._attrs())
+        t.drawAtPoint_withAttributes_(P(26.0, (H - sz.height) / 2 - 1.0), self._attrs())
+
+
 class NotchHost:
     """Acts like the status item and the popover, but hangs a panel from the top of whichever screen you hover."""
     HOT_LEVEL = 101
@@ -1631,6 +1668,18 @@ class NotchHost:
         self._cd.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
         self._box.addSubview_(self._cd)
         self._panel.setContentView_(self._box)
+        self._pill_view = PillView.alloc().init()
+        self._pill = NotchPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            Foundation.NSMakeRect(0, 0, 160, 34),
+            AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False)
+        self._pill.setOpaque_(False)
+        self._pill.setBackgroundColor_(AppKit.NSColor.clearColor())
+        self._pill.setHasShadow_(False)
+        self._pill.setLevel_(self.HOT_LEVEL)
+        self._pill.setIgnoresMouseEvents_(True)
+        self._pill.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                          | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
+        self._pill.setContentView_(self._pill_view)
 
     def rebuild_hotspots(self):
         """One invisible hover target at the top centre of every screen: over the notch, or a thin strip where there is none."""
@@ -1720,10 +1769,25 @@ class NotchHost:
         self._cd.setAlphaValue_(a)
         box.setNeedsDisplay_(True)
 
+    def update_pill(self):
+        info = self._delegate._countdown_label() if load_show_countdown() else None
+        sc = notch_screen()
+        if self._shown or not info or not has_notch(sc):
+            self._pill.orderOut_(None)
+            return
+        state, title, tstr = info
+        self._pill_view.set_info(state, f"{title} · {tstr}" if state == "now" else f"{title} · in {tstr}")
+        x, w, h = notch_rect(sc)
+        top = sc.frame().origin.y + sc.frame().size.height
+        pw = min(240.0, self._pill_view.text_width() + 40.0)
+        self._pill.setFrame_display_(Foundation.NSMakeRect(x + w - 6.0, top - h, pw, h), True)
+        self._pill.orderFrontRegardless()
+
     def refresh_battery(self):
         self._battery.set_info(read_battery())
+        self.update_pill()
         info = self._delegate._countdown_label() if load_show_countdown() else None
-        self._cd.setStringValue_("" if not info else (f"{info[1]} · {info[2]}" if info[0] == "soon" else f"{info[1]} · {info[2]}"))
+        self._cd.setStringValue_("" if not info else (f"{info[1]} · in {info[2]}" if info[0] == "soon" else f"{info[1]} · {info[2]}"))
 
     def _animate(self, opening, tok, done):
         import time as _t
@@ -1781,6 +1845,7 @@ class NotchHost:
         self._panel.orderFrontRegardless()
         self._panel.makeKeyWindow()
         self._shown = True
+        self._pill.orderOut_(None)
         self._animate(True, self._token, None)
         self._start_auto_hide()
 
@@ -1827,6 +1892,7 @@ class NotchHost:
         def done():
             if tok == self._token:
                 self._panel.orderOut_(None)
+                self.update_pill()
         self._animate(False, tok, done)
 
 
