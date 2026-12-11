@@ -772,7 +772,7 @@ html.wide .sd-dow { font-size: 8.5px; }
 html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px; font-weight: 600; }
 html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
-html.wide .events-pane { padding: 4px 0 0 0; min-width: 0; }
+html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
 html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
 html.wide .tk { --stub: 38px; margin: 0 0 6px; background: var(--surface); border: 0.5px solid var(--line); border-radius: 12px; min-height: 38px; align-items: stretch; }
