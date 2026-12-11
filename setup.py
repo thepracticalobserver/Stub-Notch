@@ -22,6 +22,12 @@ OPTIONS = {
             "Stub shows your due reminders next to your events.",
         "NSAppleEventsUsageDescription":
             "Stub opens the Calendar app on the day of the event you click.",
+        "NSLocationWhenInUseUsageDescription":
+            "Stub uses your location to show the local weather on the lock screen.",
+        "NSLocationUsageDescription":
+            "Stub uses your location to show the local weather on the lock screen.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription":
+            "Stub uses your location to show the local weather on the lock screen.",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© 2026 James Joice. All rights reserved.",

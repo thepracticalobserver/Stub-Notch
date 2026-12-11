@@ -2000,6 +2000,166 @@ class SkyLight:
             pass
 
 
+WEATHER_KEY = "UpNextWeatherCache"
+
+
+class LocDelegate(AppKit.NSObject):
+    """CoreLocation delegate (the framework is loaded by hand, so the method signatures are spelled out)."""
+    def initWithOwner_(self, owner):
+        self = objc.super(LocDelegate, self).init()
+        if self is not None:
+            self.owner = owner
+        return self
+
+    @objc.signature(b"v@:@@")
+    def locationManager_didUpdateLocations_(self, mgr, locs):
+        if locs and len(locs):
+            self.owner.got_location(locs[len(locs) - 1])
+
+    @objc.signature(b"v@:@@")
+    def locationManager_didFailWithError_(self, mgr, err):
+        self.owner._log("weather: location error %r" % (str(err),))
+
+    @objc.signature(b"v@:@")
+    def locationManagerDidChangeAuthorization_(self, mgr):
+        self.owner.auth_changed()
+
+
+class WeatherService:
+    """Local weather for the lock screen: the Mac's own location (CoreLocation), city name from Apple's geocoder,
+    temperature and conditions from Open-Meteo (no account or key). Keeps a cache so the lock screen always has something."""
+    SYMBOLS = {0: ("sun.max", "moon.stars"), 1: ("sun.max", "moon.stars"), 2: ("cloud.sun", "cloud.moon"), 3: ("cloud", "cloud"),
+               45: ("cloud.fog", "cloud.fog"), 48: ("cloud.fog", "cloud.fog"), 51: ("cloud.drizzle", "cloud.drizzle"),
+               53: ("cloud.drizzle", "cloud.drizzle"), 55: ("cloud.drizzle", "cloud.drizzle"), 56: ("cloud.sleet", "cloud.sleet"),
+               57: ("cloud.sleet", "cloud.sleet"), 61: ("cloud.rain", "cloud.rain"), 63: ("cloud.rain", "cloud.rain"),
+               65: ("cloud.heavyrain", "cloud.heavyrain"), 66: ("cloud.sleet", "cloud.sleet"), 67: ("cloud.sleet", "cloud.sleet"),
+               71: ("snowflake", "snowflake"), 73: ("snowflake", "snowflake"), 75: ("snowflake", "snowflake"), 77: ("snowflake", "snowflake"),
+               80: ("cloud.rain", "cloud.rain"), 81: ("cloud.heavyrain", "cloud.heavyrain"), 82: ("cloud.heavyrain", "cloud.heavyrain"),
+               85: ("snowflake", "snowflake"), 86: ("snowflake", "snowflake"), 95: ("cloud.bolt.rain", "cloud.bolt.rain"),
+               96: ("cloud.bolt.rain", "cloud.bolt.rain"), 99: ("cloud.bolt.rain", "cloud.bolt.rain")}
+
+    def __init__(self, on_update=None, log=None):
+        self._on_update = on_update
+        self._log = log or (lambda m: None)
+        self.temp = self.code = self.city = None
+        self.is_day = True
+        self.lat = self.lon = None
+        self._mgr = self._delegate = None
+        c = Foundation.NSUserDefaults.standardUserDefaults().dictionaryForKey_(WEATHER_KEY)
+        if c:
+            try:
+                self.temp, self.code, self.city = c.get("temp"), c.get("code"), c.get("city")
+                self.is_day = bool(c.get("day", True))
+                self.lat, self.lon = c.get("lat"), c.get("lon")
+            except Exception:
+                pass
+        try:
+            ns = {}
+            objc.loadBundle("CoreLocation", ns, bundle_path="/System/Library/Frameworks/CoreLocation.framework")
+            objc.registerMetaDataForSelector(b"CLLocation", b"coordinate", {"retval": {"type": b"{CLLocationCoordinate2D=dd}"}})
+            objc.registerMetaDataForSelector(b"CLGeocoder", b"reverseGeocodeLocation:completionHandler:", {"arguments": {3: {
+                "callable": {"retval": {"type": b"v"}, "arguments": {0: {"type": b"^v"}, 1: {"type": b"@"}, 2: {"type": b"@"}}}}}})
+            self._delegate = LocDelegate.alloc().initWithOwner_(self)
+            self._mgr = objc.lookUpClass("CLLocationManager").alloc().init()
+            self._mgr.setDelegate_(self._delegate)
+            self._mgr.setDesiredAccuracy_(3000.0)
+            self.auth_changed()
+        except Exception as e:
+            self._log("weather: location unavailable: %r" % (e,))
+        self._t1 = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1800.0, True, lambda _t: self._ask())
+        self._t2 = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(900.0, True, lambda _t: self._fetch())
+        if self.lat is not None:
+            self._fetch()
+
+    @objc.python_method
+    def _ask(self):
+        try:
+            if self._mgr is not None and int(self._mgr.authorizationStatus()) in (3, 4):
+                self._mgr.requestLocation()
+        except Exception as e:
+            self._log("weather: request failed: %r" % (e,))
+
+    @objc.python_method
+    def auth_changed(self):
+        try:
+            st = int(self._mgr.authorizationStatus())
+        except Exception:
+            return
+        self._log("weather: location authorization status %d" % st)
+        if st == 0:
+            self._mgr.requestWhenInUseAuthorization()
+        elif st in (3, 4):
+            self._mgr.requestLocation()
+
+    @objc.python_method
+    def got_location(self, loc):
+        try:
+            c = loc.coordinate()
+            self.lat, self.lon = float(c[0]), float(c[1])
+        except Exception as e:
+            self._log("weather: could not read coordinate: %r" % (e,))
+            return
+        try:
+            def done(marks, err):
+                try:
+                    if marks and len(marks):
+                        city = marks[0].locality() or marks[0].name()
+                        if city:
+                            self.city = str(city)
+                            self._save()
+                            self._changed()
+                except Exception:
+                    pass
+            objc.lookUpClass("CLGeocoder").alloc().init().reverseGeocodeLocation_completionHandler_(loc, done)
+        except Exception as e:
+            self._log("weather: geocoder failed: %r" % (e,))
+        self._fetch()
+
+    @objc.python_method
+    def _fetch(self):
+        if self.lat is None:
+            return
+        import threading
+        lat, lon = self.lat, self.lon
+        def work():
+            try:
+                import urllib.request
+                url = ("https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
+                       "&current=temperature_2m,weather_code,is_day&timezone=auto" % (lat, lon))
+                with urllib.request.urlopen(url, timeout=12) as r:
+                    cur = json.loads(r.read().decode("utf-8")).get("current", {})
+                t, code, day = cur.get("temperature_2m"), cur.get("weather_code"), cur.get("is_day", 1)
+            except Exception as e:
+                self._log("weather: fetch failed: %r" % (e,))
+                return
+            def apply():
+                if t is not None:
+                    self.temp, self.code, self.is_day = float(t), int(code or 0), bool(day)
+                    self._save()
+                    self._changed()
+            Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(apply)
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
+    def _save(self):
+        Foundation.NSUserDefaults.standardUserDefaults().setObject_forKey_(
+            {"temp": self.temp, "code": self.code, "city": self.city or "", "day": bool(self.is_day),
+             "lat": self.lat, "lon": self.lon}, WEATHER_KEY)
+
+    @objc.python_method
+    def _changed(self):
+        if self._on_update:
+            self._on_update()
+
+    @objc.python_method
+    def snapshot(self):
+        """(temperature text, SF Symbol name, city) or None until the first reading."""
+        if self.temp is None:
+            return None
+        pair = self.SYMBOLS.get(int(self.code or 0), ("cloud", "cloud"))
+        return ("%d\u00b0" % round(self.temp), pair[0] if self.is_day else pair[1], self.city or "")
+
+
 class LockView(AppKit.NSView):
     """Battery ring with a laptop glyph and the percent beneath it, then the next event, centred, no background."""
     def initWithFrame_(self, frame):
@@ -2008,6 +2168,7 @@ class LockView(AppKit.NSView):
             self.batt = None
             self.line1 = "Nothing planned"
             self.line2 = ""
+            self.weather = None
         return self
 
     def isOpaque(self):
@@ -2034,6 +2195,13 @@ class LockView(AppKit.NSView):
         LAP, CAL, G = 30.0, 21.0, 9.0                 # laptop glyph, calendar glyph, gap
         has_ev = self.line2 != "-"
         used = LAP + 6 + pw + (G + 6 + G + CAL + 7 if has_ev else 0)
+        wx_ = 0.0
+        if self.weather and not has_ev:
+            wtemp, wsym, wcity = self.weather
+            wtw = Foundation.NSString.stringWithString_(wtemp).sizeWithAttributes_(fa).width + 2
+            wcw = (Foundation.NSString.stringWithString_(wcity).sizeWithAttributes_(fa).width + 2) if wcity else 0.0
+            wx_ = 16.0 + 28.0 + 4.0 + wtw + ((8.0 + wcw) if wcity else 0.0)
+            used += wx_
         lpara = AppKit.NSMutableParagraphStyle.alloc().init()
         lpara.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
         lpara.setAlignment_(AppKit.NSTextAlignmentLeft)
@@ -2061,6 +2229,25 @@ class LockView(AppKit.NSView):
             Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 - font.descender() * 0 - 1), fa)
         x += pw
         if not has_ev:
+            if self.weather:
+                x += 16.0
+                try:
+                    wi = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(wsym, None)
+                    wc = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(20.0, AppKit.NSFontWeightLight)
+                    wc = wc.configurationByApplyingConfiguration_(AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(white))
+                    wi = wi.imageWithSymbolConfiguration_(wc)
+                    wsz = wi.size()
+                    wi.drawInRect_(Foundation.NSMakeRect(x + (28.0 - wsz.width) / 2, cy - wsz.height / 2 + 3.0, wsz.width, wsz.height))
+                except Exception:
+                    pass
+                x += 28.0 + 4.0
+                Foundation.NSString.stringWithString_(wtemp).drawAtPoint_withAttributes_(
+                    Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 + 1), fa)
+                x += wtw
+                if wcity:
+                    x += 8.0
+                    Foundation.NSString.stringWithString_(wcity).drawAtPoint_withAttributes_(
+                        Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 + 1), fa)
             return
         x += G
         da = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.7)}
@@ -2175,7 +2362,7 @@ class LockWidget:
     window are thrown away and rebuilt on every lock, unlock, screensaver and wake event, and a
     watchdog rebuilds them if the window ever goes missing while locked, so coming back from the
     screensaver to the lock screen always brings the widget back."""
-    SIZE = (260.0, 70.0)
+    SIZE = (440.0, 70.0)
     CARD = (430.0, 98.0)
     CARD_TOP = 0.60            # top edge of the event card, as a fraction of the screen height
     TOP_FRAC = 0.257          # distance of the widget's top edge from the top of the screen, as a fraction of its height
@@ -2210,6 +2397,7 @@ class LockWidget:
         Foundation.NSRunLoop.currentRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
         self._ticks = 0
         self._cache = []
+        self._weather = WeatherService(on_update=lambda: self._refresh() if self._view else None, log=self._log)
         Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(5.0, True, lambda _t: self._snap())
 
     @objc.python_method
@@ -2291,6 +2479,7 @@ class LockWidget:
             return
         self._view.batt = read_battery()
         self._next_event_lines()
+        self._view.weather = self._weather.snapshot()
         self._view.line1, self._view.line2 = "", "-"          # the line carries the battery only
         self._view.setNeedsDisplay_(True)
         if self._cardview is not None:
@@ -2430,6 +2619,7 @@ class LockWidget:
         self._sl.add_window(self._space, panel.windowNumber())
         # the event card: blurred glass with the card drawn on top, in the same space
         self._next_event_lines()
+        self._built_rows = len(self._bests)
         cw = self.CARD[0]
         ch = 24.0 + max(1, len(self._bests)) * LockCard.ROW
         card_top = f.size.height * self._top_frac() + 60.0          # directly under the battery line
@@ -2510,7 +2700,9 @@ class LockWidget:
     def on_event(self, name):
         # the lock state settles a moment after the notification, so look again shortly after as well
         self.rebuild(name)
-        Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.6, False, lambda _t: self.rebuild(name + "+0.6s", fade=False))
+        # the lock state can settle a moment after the notification: only build again if the first try left nothing up
+        Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+            0.8, False, lambda _t: self.rebuild(name + "+retry") if (self._panel is None and session_locked()) else None)
 
     @objc.python_method
     def on_tick(self):
@@ -2525,8 +2717,9 @@ class LockWidget:
             return
         self._ticks += 1
         self._refresh()
-        if self._ticks % 5 == 0:              # every 20 s, rebuild anyway: costs nothing and heals a silently dropped window
-            self.rebuild("refresh", fade=False)
+        rows = len(self._bests)
+        if rows != getattr(self, "_built_rows", rows) or self._ticks % 60 == 0:
+            self.rebuild("refresh", fade=False)   # the card needs a different size, or a rare full refresh to heal a dropped window
 
 
 class Hotspot(AppKit.NSView):
