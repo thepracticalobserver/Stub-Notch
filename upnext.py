@@ -1017,6 +1017,112 @@ function initial(t) {
   var m = /[A-Za-z0-9]/.exec(t || '');
   return m ? m[0].toUpperCase() : '•';
 }
+function hhmm(iso) {
+  var d = new Date(iso);
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function spoken(min) {
+  if (min < 60) return min + ' min';
+  var h = Math.round(min / 60 * 10) / 10;
+  return h + ' hr';
+}
+
+var rowIndex = 0;
+
+function nextHint(dateStr) {
+  var nx = null;
+  ALL_EVENTS.forEach(function(e){
+    if (e.date > dateStr && !(e.all_day && false)) {
+      if (!nx || e.date < nx.date || (e.date === nx.date && e.start_dt < nx.start_dt)) nx = e;
+    }
+  });
+  if (!nx) return '';
+  var p = nx.date.split('-');
+  var d = new Date(+p[0], +p[1]-1, +p[2]);
+  var lab = d.toLocaleDateString('en-US', {weekday:'short'}) + ' ' + d.getDate();
+  return '<span class="nx">Next: ' + lab + ' \u00B7 ' + esc(nx.title) + '</span>';
+}
+
+function renderEvents(dateStr) {
+  var tt = document.getElementById('hdr-title');
+  if (tt) {
+    var pp = dateStr.split('-');
+    tt.textContent = new Date(+pp[0], +pp[1]-1, +pp[2]).toLocaleDateString('en-US', {month:'long', day:'numeric'});
+  }
+  var pane = document.getElementById('events-pane');
+  if (!pane) return;
+  rowIndex = 0;
+
+  var evs = ALL_EVENTS.filter(function(e){ return e.date === dateStr; });
+
+  var lbl = (dateStr === TODAY_STR) ? 'Today' : (function(){
+    var p = dateStr.split('-');
+    var d = new Date(+p[0], +p[1]-1, +p[2]);
+    return d.toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
+  })();
+
+  if (evs.length === 0) {
+    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>' + (document.documentElement.classList.contains('wide') ? (dateStr === TODAY_STR ? 'Nothing today' : 'Nothing planned') : 'No events' + (dateStr === TODAY_STR ? ' today' : ' on ' + lbl)) + '</b><span class="std">Enjoy your free time!</span>' + nextHint(dateStr) + '</div>';
+    pane.scrollTop = 0;
+    return;
+  }
+
+  var isToday = (dateStr === TODAY_STR);
+  var html = isToday
+    ? '<div class="events-day-lbl today-lbl"><span class="today-pill">TODAY</span></div>'
+    : '<div class="events-day-lbl">' + lbl + '</div>';
+
+  var wide = document.documentElement.classList.contains('wide');
+  if (isToday && wide) {
+    // chronological, with the page scrolled so the first event that has not finished sits at the top
+    var nextW = null;
+    var anyNow = evs.some(function(e){ return e.status === 'now'; });
+    if (!anyNow) evs.forEach(function(e){ if (!nextW && (e.status === 'soon' || e.status === 'later')) nextW = e; });
+    var anchored = false;
+    evs.forEach(function(ev){
+      var mode = ev.status === 'now' ? 'now' : (ev === nextW ? 'next' : (ev.status === 'past' ? 'past' : ''));
+      var row = evRow(ev, mode);
+      if (!anchored && ev.status !== 'past') { row = row.replace('<div class="row', '<div id="upcoming-anchor" class="row'); anchored = true; }
+      html += row;
+    });
+  } else if (isToday) {
+    var SEC_NAMES = { now: 'In progress', soon: 'Starting soon', later: 'Later today', past: 'Earlier' };
+    var ORDER = ['now','soon','later','past'];
+    var groups = {};
+    evs.forEach(function(ev){ (groups[ev.status] = groups[ev.status]||[]).push(ev); });
+
+    // the next ticket to start is drawn inverted, like Stub's "Next" ticket
+    var nextEv = null;
+    if (!groups['now']) {
+      ['soon','later'].forEach(function(s){ if (!nextEv && groups[s] && groups[s].length) nextEv = groups[s][0]; });
+    }
+
+    var n = 0, anchorSet = false;
+    ORDER.forEach(function(sec){
+      if (!groups[sec] || !groups[sec].length) return;
+      n++;
+      var anchorId = (!anchorSet && sec !== 'past') ? ' id="upcoming-anchor"' : '';
+      if (anchorId) anchorSet = true;
+      html += '<div class="sec"'+anchorId+'>' + String(n).padStart(2,'0') + ' · ' + SEC_NAMES[sec] + '</div>';
+      groups[sec].forEach(function(ev){
+        var mode = sec === 'now' ? 'now' : (ev === nextEv ? 'next' : (sec === 'past' ? 'past' : ''));
+        html += evRow(ev, mode);
+      });
+    });
+  } else {
+    evs.forEach(function(ev){ html += evRow(ev, ''); });
+  }
+
+  pane.innerHTML = html;
+  var an = document.getElementById('upcoming-anchor');
+  if (wide && isToday && an) {
+    var top = an.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    pane.scrollTop = Math.max(0, top - 39);
+  } else {
+    pane.scrollTop = 0;
+  }
+}
+
 function evRow(ev, mode) {
   var zoomLink = (ev.join_link && ev.join_link.indexOf('zoom.us') >= 0) ? ev.join_link : '';   // only Zoom is joined from here
   var inv = (mode === 'now' || mode === 'next');
