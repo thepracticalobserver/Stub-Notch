@@ -1677,6 +1677,7 @@ class ChargeView(AppKit.NSView):
     phase = 0.0      # 0..1 loop of the charging shine
     pct = 0
     nw = 185.0
+    scale = 2.0      # backing scale of the screen this pill is on, so everything can sit on whole device pixels
     low = False      # low-battery alert: red battery, no bolt, no shine
     nh = 33.5        # height of the notch itself; the view is a little taller so the black reaches past the screen's top edge
 
@@ -1702,10 +1703,11 @@ class ChargeView(AppKit.NSView):
         ear = (W - self.nw) / 2
         # battery on the left
         cx = ear / 2
-        SC = 0.82        # overall size of the icon and the percent
-        bw, bh = 28.0 * SC, 14.0 * SC
+        sn = lambda v: round(v * self.scale) / self.scale      # snap to a device pixel
+        SC = 24.0 / 28.0   # overall size of the icon and the percent
+        bw, bh = 24.0, 12.0
         cy = H - self.nh / 2
-        bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
+        bx, by = sn(cx - bw / 2 - 1), sn(cy - bh / 2)
         green = (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.27, 0.23, a) if self.low else
                  AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a))   # vivid, flat green like the system charging icon
         outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5 * SC, 3.5 * SC)
@@ -1714,9 +1716,9 @@ class ChargeView(AppKit.NSView):
         outline.stroke()
         AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setFill()
         AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + bw + 0.6, by + bh / 2 - 2.0 * SC, 1.5 * SC, 4.0 * SC), 0.7, 0.7).fill()
-        inset = 1.8 * SC
+        inset = sn(1.5)
         iw, ih = bw - 2 * inset, bh - 2 * inset
-        fw = max(ih, iw * min(100, max(0, self.pct)) / 100.0)
+        fw = max(ih, sn(iw * min(100, max(0, self.pct)) / 100.0))
         inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + inset, by + inset, fw, ih), 2.0, 2.0)
         green.setFill()
         inner.fill()
@@ -1733,7 +1735,7 @@ class ChargeView(AppKit.NSView):
         if not self.low:
             # bolt: traced from the system charging icon. Bigger than the battery, so it breaks through the outline,
             # with a gap cut around it (the pill is black, so a black border does the cutting).
-            mx, my = bx + bw / 2, by + bh / 2
+            mx, my = sn(bx + bw / 2), sn(by + bh / 2)
             pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
             bolt = AppKit.NSBezierPath.bezierPath()
             for n, (dx, dy) in enumerate(pts):
@@ -1751,73 +1753,71 @@ class ChargeView(AppKit.NSView):
             bolt.stroke()
         # percent on the right
         txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0 * SC, 0.45),
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.0, 0.45),
                  AppKit.NSForegroundColorAttributeName: (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, a) if self.low else AppKit.NSColor.colorWithWhite_alpha_(1.0, a))}
         size = txt.sizeWithAttributes_(attrs)
         rx = W - ear / 2
-        txt.drawAtPoint_withAttributes_(P(rx - size.width / 2, cy - size.height / 2), attrs)
+        txt.drawAtPoint_withAttributes_(P(sn(rx - size.width / 2), sn(cy - size.height / 2)), attrs)
 
 
 class ChargePill:
-    """Briefly widens the notch when the charger is connected."""
+    """Briefly widens the notch (or hangs a small pill from the top edge) on every display."""
     EAR = 72.0
     EXPAND, HOLD, COLLAPSE = 0.38, 2.3, 0.32   # 3.0 s in all
 
     def __init__(self, host):
         self._host = host
-        self._panel = None
-        self._view = None
+        self._items = {}      # screen number -> (panel, view)
         self._timer = None
 
-    def _build(self, W, H):
-        self._panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
-            Foundation.NSMakeRect(0, 0, W, H), AppKit.NSWindowStyleMaskBorderless | (1 << 7),
-            AppKit.NSBackingStoreBuffered, False)
-        self._panel.setOpaque_(False)
-        self._panel.setBackgroundColor_(AppKit.NSColor.clearColor())
-        self._panel.setHasShadow_(False)
-        self._panel.setLevel_(102)
-        self._panel.setIgnoresMouseEvents_(True)
-        self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
-                                           | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
-                                           | AppKit.NSWindowCollectionBehaviorStationary)
-        self._view = ChargeView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, W, H))
-        self._panel.setContentView_(self._view)
+    def _item(self, sc, W, H):
+        key = int(sc.deviceDescription()["NSScreenNumber"])
+        it = self._items.get(key)
+        if it is None:
+            f = sc.frame()
+            panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+                Foundation.NSMakeRect(f.origin.x, f.origin.y, W, H),
+                AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False, sc)
+            panel.setOpaque_(False)
+            panel.setBackgroundColor_(AppKit.NSColor.clearColor())
+            panel.setHasShadow_(False)
+            panel.setLevel_(102)
+            panel.setIgnoresMouseEvents_(True)
+            panel.setReleasedWhenClosed_(False)
+            panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                         | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+                                         | AppKit.NSWindowCollectionBehaviorStationary)
+            view = ChargeView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, W, H))
+            panel.setContentView_(view)
+            it = (panel, view)
+            self._items[key] = it
+        return it
 
     def show(self, pct, low=False):
         if self._host._shown:
             return
-        # the screen the pointer is on, else the notched one
-        sc = None
-        mp = AppKit.NSEvent.mouseLocation()
-        for cand in AppKit.NSScreen.screens():
-            fr = cand.frame()
-            if fr.origin.x <= mp.x <= fr.origin.x + fr.size.width and fr.origin.y <= mp.y <= fr.origin.y + fr.size.height:
-                sc = cand
-                break
-        if sc is None:
-            sc = notch_screen()
-        if sc is None:
+        shown = []
+        for sc in AppKit.NSScreen.screens():
+            f = sc.frame()
+            if has_notch(sc):
+                nx, nw, nh = notch_rect(sc)
+            else:
+                nw, nh = 120.0, 34.0          # no notch: the same pill, hung from the top edge
+                nx = f.origin.x + (f.size.width - nw) / 2
+            W, H = nw + 2 * self.EAR, math.ceil(nh) + 1.0
+            panel, view = self._item(sc, W, H)
+            scale = sc.backingScaleFactor()
+            ox = round((nx + nw / 2 - W / 2) * scale) / scale
+            panel.setFrame_display_(Foundation.NSMakeRect(ox, f.origin.y + f.size.height - H, W, H), False)
+            view.setFrame_(Foundation.NSMakeRect(0, 0, W, H))
+            view.scale = scale
+            view.nw, view.nh, view.pct, view.k, view.phase = nw, nh, pct, 0.0, 0.0
+            view.low = low
+            panel.orderFrontRegardless()
+            shown.append(view)
+        if not shown:
             return
-        if has_notch(sc):
-            nx, nw, nh = notch_rect(sc)
-        else:
-            # no notch here: hang the same pill from the top edge, with a short gap in the middle
-            f0 = sc.frame()
-            nw, nh = 120.0, 34.0
-            nx = f0.origin.x + (f0.size.width - nw) / 2
-        W, H = nw + 2 * self.EAR, math.ceil(nh) + 1.0
-        if self._panel is None:
-            self._build(W, H)
-        self._stop()
-        f = sc.frame()
-        scale = sc.backingScaleFactor()
-        ox = round((nx + nw / 2 - W / 2) * scale) / scale
-        self._panel.setFrame_display_(Foundation.NSMakeRect(ox, f.origin.y + f.size.height - H, W, H), False)
-        self._view.setFrame_(Foundation.NSMakeRect(0, 0, W, H))
-        self._view.nw, self._view.nh, self._view.pct, self._view.k, self._view.phase = nw, nh, pct, 0.0, 0.0
-        self._view.low = low
-        self._panel.orderFrontRegardless()
+        self._stop(hide=False)
         import time as _t
         t0 = _t.time()
         total = self.EXPAND + self.HOLD + self.COLLAPSE
@@ -1834,17 +1834,19 @@ class ChargePill:
             else:
                 u = (t - self.EXPAND - self.HOLD) / self.COLLAPSE
                 k = 1 - (u * u * (3 - 2 * u))
-            self._view.k = k
-            self._view.phase = (t % 1.3) / 1.3
-            self._view.setNeedsDisplay_(True)
+            for v in shown:
+                v.k = k
+                v.phase = (t % 1.3) / 1.3
+                v.setNeedsDisplay_(True)
         self._timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1 / 60.0, True, tick)
         Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
 
-    def _stop(self):
+    def _stop(self, hide=True):
         if self._timer is not None:
             self._timer.invalidate(); self._timer = None
-        if self._panel is not None:
-            self._panel.orderOut_(None)
+        if hide:
+            for panel, _v in self._items.values():
+                panel.orderOut_(None)
 
 
 def watch_power(callback):
