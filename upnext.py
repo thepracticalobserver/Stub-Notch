@@ -1364,59 +1364,30 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """Atoll style: a filled pill (green while charging) with the percent inside and a small cap."""
+        """Just the percent in white, with a green bolt in front of it while plugged in."""
         if not self._info:
             return
-        pct, charging = self._info
+        pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
-        pw, ph = 26.0, 12.0
-        cap_w = 1.8
-        px = W - pw - cap_w - 3.0
-        py = (H - ph) / 2
         P = Foundation.NSMakePoint
-        if charging:    col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0); ink = AppKit.NSColor.blackColor()
-        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.32, 0.28, 1.0); ink = AppKit.NSColor.blackColor()
-        else:           col = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0);                          ink = AppKit.NSColor.blackColor()
-        # dark track, then the level on top of it
-        track = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 3.8, 3.8)
-        AppKit.NSColor.colorWithWhite_alpha_(0.25, 1.0).setFill()
-        track.fill()
-        AppKit.NSGraphicsContext.saveGraphicsState()
-        track.addClip()
-        col.setFill()
-        AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(px, py, max(6.0, pw * min(100, pct) / 100.0), ph))
-        AppKit.NSGraphicsContext.restoreGraphicsState()
-        # cap
-        cap = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 2.0, cap_w, 4.0), 0.9, 0.9)
-        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setFill()
-        cap.fill()
-        # percent, with a small bolt when charging: dark where the level fills the pill, white on the dark track
-        attrs_for = lambda c: {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(8.5, 0.62),
-                               AppKit.NSForegroundColorAttributeName: c}
-        txt = AppKit.NSString.stringWithString_(str(pct))
-        size = txt.sizeWithAttributes_(attrs_for(AppKit.NSColor.blackColor()))
-        bolt_w = 5.0 if charging else 0.0
-        tx = px + (pw - size.width - bolt_w) / 2
-        def label(c):
-            txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs_for(c))
-            if charging:
-                cx, cy = tx + size.width + 3.2, py + ph / 2
-                bolt = AppKit.NSBezierPath.bezierPath()
-                bolt.moveToPoint_(P(cx + 0.9, cy + 3.2)); bolt.lineToPoint_(P(cx - 1.8, cy - 0.2))
-                bolt.lineToPoint_(P(cx - 0.2, cy - 0.2)); bolt.lineToPoint_(P(cx - 0.9, cy - 3.2))
-                bolt.lineToPoint_(P(cx + 1.8, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.2, cy + 0.2))
-                bolt.closePath()
-                c.setFill()
-                bolt.fill()
-        fx = px + max(6.0, pw * min(100, pct) / 100.0)
-        for c, clip in ((AppKit.NSColor.blackColor(), Foundation.NSMakeRect(px, py, fx - px, ph)),
-                        (AppKit.NSColor.whiteColor(), Foundation.NSMakeRect(fx, py, px + pw - fx, ph))):
-            AppKit.NSGraphicsContext.saveGraphicsState()
-            AppKit.NSBezierPath.clipRect_(clip)
-            label(c)
-            AppKit.NSGraphicsContext.restoreGraphicsState()
+        low = (pct <= 20 and not plugged)
+        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+                 AppKit.NSForegroundColorAttributeName: ink}
+        txt = AppKit.NSString.stringWithString_(f"{pct}%")
+        size = txt.sizeWithAttributes_(attrs)
+        tx = W - 4.0 - size.width
+        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
+        if plugged:
+            cx, cy = tx - 7.0, H / 2
+            bolt = AppKit.NSBezierPath.bezierPath()
+            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
+            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
+            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
+            bolt.closePath()
+            AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
+            bolt.fill()
 
 
 class Hotspot(AppKit.NSView):
@@ -1523,7 +1494,7 @@ class NotchHost:
         vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 4)
         vc.view().setAutoresizingMask_(0)
         self._box.addSubview_(vc.view())
-        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 64, 34))
+        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
@@ -1596,7 +1567,7 @@ class NotchHost:
         v = self._vc.view()
         vw, vh = v.frame().size.width, v.frame().size.height
         v.setFrameOrigin_(Foundation.NSMakePoint((W - vw) / 2, H - self._band - vh))
-        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 64.0 - 30.0, H - self._band, 64.0, self._band))
+        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
 
     def refresh_battery(self):
         self._battery.set_info(read_battery())
