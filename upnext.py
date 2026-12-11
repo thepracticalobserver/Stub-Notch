@@ -1495,7 +1495,16 @@ class NotchHost:
         self._band = 34.0
         self._hots = []
         self._active = None
+        self._over = False
+        self._rearm = False        # after a close the pointer has to leave the notch before hover can open it again
+        self._dwell = None
         self.rebuild_hotspots()
+        mask = AppKit.NSEventMaskMouseMoved
+        AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(mask, lambda ev: self._on_move())
+        def local(ev):
+            self._on_move()
+            return ev
+        AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(mask, local)
         AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
             AppKit.NSApplicationDidChangeScreenParametersNotification, None, None,
             lambda n: self.rebuild_hotspots())
@@ -1542,10 +1551,38 @@ class NotchHost:
             btn = Hotspot.alloc().initWithDelegate_(self._delegate)
             btn.setFrame_(Foundation.NSMakeRect(0, 0, w, h))
             hp.setContentView_(btn)
-            btn.install_tracking()
             hp.orderFrontRegardless()
             self._hots.append(hp)
         self._active = self._hots[0].contentView() if self._hots else None
+
+    # hover: rest the pointer on a hover target for DWELL seconds to open the panel
+    def _hot_under_pointer(self):
+        pt = AppKit.NSEvent.mouseLocation()
+        for hp in self._hots:
+            f = hp.frame()
+            r = Foundation.NSMakeRect(f.origin.x - 2, f.origin.y - 1, f.size.width + 4, f.size.height + 4)   # a little slack, and the very top row counts
+            if Foundation.NSPointInRect(pt, r):
+                return hp
+        return None
+
+    def _on_move(self):
+        hp = self._hot_under_pointer()
+        if hp is None:
+            self._over = False
+            self._rearm = False
+            if self._dwell is not None:
+                self._dwell.invalidate(); self._dwell = None
+            return
+        if self._over or self._rearm or self._shown:
+            return
+        self._over = True
+        def fire(t):
+            self._dwell = None
+            cur = self._hot_under_pointer()
+            if cur is not None and not self._shown and AppKit.NSEvent.pressedMouseButtons() == 0:
+                self._active = cur.contentView()
+                self._delegate.togglePopover_(self._active)
+        self._dwell = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(Hotspot.DWELL, False, fire)
 
     # status-item surface
     def button(self): return self._active
@@ -1628,9 +1665,8 @@ class NotchHost:
         if not self._shown:
             return
         self._shown = False
-        if self._active is not None:
-            self._active._armed = False
-            self._active._cancel_dwell()
+        self._rearm = self._hot_under_pointer() is not None
+        self._over = False
         self._token += 1
         tok = self._token
         def done():
