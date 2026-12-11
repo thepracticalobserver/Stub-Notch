@@ -1607,6 +1607,18 @@ class NotchHost:
         self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
+        self._gear = AppKit.NSButton.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 22, 22))
+        self._gear.setBordered_(False)
+        self._gear.setImage_(AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("gearshape", "Preferences"))
+        self._gear.setContentTintColor_(AppKit.NSColor.colorWithWhite_alpha_(0.72, 1.0))
+        self._gear.setTarget_(delegate)
+        self._gear.setAction_("menuPrefs:")
+        self._box.addSubview_(self._gear)
+        self._cd = AppKit.NSTextField.labelWithString_("")
+        self._cd.setFont_(AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.5, 0.4))
+        self._cd.setTextColor_(AppKit.NSColor.colorWithWhite_alpha_(0.85, 1.0))
+        self._cd.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
+        self._box.addSubview_(self._cd)
         self._panel.setContentView_(self._box)
 
     def rebuild_hotspots(self):
@@ -1675,6 +1687,10 @@ class NotchHost:
     def _layout(self, W, H):
         """Battery sits in the band, in from the right; the page is placed by _apply as the shape grows."""
         self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
+        gx = NOTCH_TOP_R + 14.0
+        self._gear.setFrame_(Foundation.NSMakeRect(gx, H - self._band + (self._band - 22.0) / 2, 22.0, 22.0))
+        notch_left = (W - self._box.notch_w) / 2 - 8.0
+        self._cd.setFrame_(Foundation.NSMakeRect(gx + 26.0, H - self._band + (self._band - 14.0) / 2, max(0.0, notch_left - gx - 26.0), 14.0))
 
     def _apply(self, k):
         box = self._box
@@ -1683,12 +1699,22 @@ class NotchHost:
         cw, ch = max(0.0, sw - 2 * tr), max(0.0, sh - self._band)
         self._clip.setFrame_(Foundation.NSMakeRect(x0 + tr, y0, cw, ch))
         v = self._vc.view()
-        v.setFrameOrigin_(Foundation.NSMakePoint((cw - v.frame().size.width) / 2, ch - v.frame().size.height))
-        self._battery.setAlphaValue_(max(0.0, min(1.0, (k - 0.55) / 0.35)))
+        W, H = box.bounds().size.width, box.bounds().size.height
+        vw, vh = v.frame().size.width, v.frame().size.height
+        # the page sits where it will finally rest and the clip only uncovers it, so nothing drifts while opening
+        fx = NOTCH_TOP_R + ((W - 2 * NOTCH_TOP_R) - vw) / 2
+        fy = (H - self._band) - vh
+        v.setFrameOrigin_(Foundation.NSMakePoint(fx - (x0 + tr), fy - y0))
+        a = max(0.0, min(1.0, (k - 0.55) / 0.35))
+        self._battery.setAlphaValue_(a)
+        self._gear.setAlphaValue_(a)
+        self._cd.setAlphaValue_(a)
         box.setNeedsDisplay_(True)
 
     def refresh_battery(self):
         self._battery.set_info(read_battery())
+        info = self._delegate._countdown_label()
+        self._cd.setStringValue_("" if not info else (f"{info[1]} · {info[2]}" if info[0] == "soon" else f"{info[1]} · {info[2]}"))
 
     def _animate(self, opening, tok, done):
         import time as _t
@@ -1768,7 +1794,8 @@ class NotchHost:
             if not self._shown:
                 timer.invalidate(); self._idle = None; return
             pt = AppKit.NSEvent.mouseLocation()
-            if Foundation.NSPointInRect(pt, self._panel.frame()) or self._hot_under_pointer() is not None:
+            pp = self._delegate._prefs_pop
+            if (pp is not None and pp.isShown()) or Foundation.NSPointInRect(pt, self._panel.frame()) or self._hot_under_pointer() is not None:
                 last[0] = _t.time()            # still being used: keep it open
             elif _t.time() - last[0] >= self.AUTO_HIDE:
                 timer.invalidate(); self._idle = None
@@ -1917,9 +1944,13 @@ class HuddleDelegate(AppKit.NSObject):
 
         self.refreshPrefsPanel()
 
-        btn = self._si.button()
-        self._prefs_pop.showRelativeToRect_ofView_preferredEdge_(
-            btn.bounds(), btn, 1)
+        if NOTCH_MODE and getattr(self, '_host', None) is not None:
+            g = self._host._gear
+            self._prefs_pop.showRelativeToRect_ofView_preferredEdge_(g.bounds(), g, 1)
+        else:
+            btn = self._si.button()
+            self._prefs_pop.showRelativeToRect_ofView_preferredEdge_(
+                btn.bounds(), btn, 1)
 
     def closePrefsPanel(self):
         if self._prefs_pop and self._prefs_pop.isShown():
