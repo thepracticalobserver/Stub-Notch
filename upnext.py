@@ -364,7 +364,6 @@ def make_menubar_icon(day):
 # ── appearance ─────────────────────────────────────────────────────────────────
 
 APPEARANCE_KEY = "UpNextAppearanceBlack"
-COUNTDOWN_KEY   = "UpNextShowCountdown"
 REMINDERS_KEY   = "UpNextShowReminders"
 ALLDAY_KEY      = "UpNextShowAllDay"
 PILL_FONT_KEY   = "UpNextPillFont"
@@ -376,6 +375,49 @@ def load_show_countdown():
 
 def save_show_countdown(val):
     Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(val, COUNTDOWN_KEY)
+
+HAPTICS_KEY = "UpNextHaptics"
+LOGIN_ASKED_KEY = "UpNextLoginAsked"
+
+def load_haptics():
+    v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(HAPTICS_KEY)
+    return True if v is None else bool(v)
+
+def save_haptics(val):
+    Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(val, HAPTICS_KEY)
+
+def _sm():
+    try:
+        objc.loadBundle("ServiceManagement", globals(), bundle_path="/System/Library/Frameworks/ServiceManagement.framework")
+        return objc.lookUpClass("SMAppService").mainAppService()
+    except Exception:
+        return None
+
+def login_enabled():
+    sm = _sm()
+    return bool(sm is not None and int(sm.status()) == 1)
+
+def set_login(on):
+    sm = _sm()
+    if sm is None:
+        return False
+    try:
+        if on:
+            ok, err = sm.registerAndReturnError_(None)
+        else:
+            ok, err = sm.unregisterAndReturnError_(None)
+        return bool(ok)
+    except Exception:
+        return False
+
+def tap_haptic():
+    if not load_haptics():
+        return
+    try:
+        AppKit.NSHapticFeedbackManager.defaultPerformer().performFeedbackPattern_performanceTime_(
+            AppKit.NSHapticFeedbackPatternAlignment, AppKit.NSHapticFeedbackPerformanceTimeNow)
+    except Exception:
+        pass
 
 def load_show_reminders():
     v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(REMINDERS_KEY)
@@ -1196,6 +1238,11 @@ body::-webkit-scrollbar {{ display: none; }}
   <div class="row" onclick="tg(this,'reminders:toggle')"><span class="name">Reminders</span>{sw(load_show_reminders())}</div>
   <div class="row" onclick="tg(this,'allday:toggle')"><span class="name">All-day events</span>{sw(load_show_allday())}</div>
 </div>
+<div class="sec">General</div>
+<div class="card">
+  <div class="row" onclick="tg(this,'login:toggle')"><span class="name">Launch at login</span>{sw(login_enabled())}</div>
+  <div class="row" onclick="tg(this,'haptics:toggle')"><span class="name">Haptic feedback</span>{sw(load_haptics())}</div>
+</div>
 <div class="quit" onclick="post('quit')">Quit UpNext</div>
 <div class="hint">Hover the notch to open</div>
 <script>
@@ -1206,7 +1253,7 @@ function tg(row, m) {{ row.querySelector('.sw').classList.toggle('on'); post(m);
 
 
 PREFS_W   = 260
-PREFS_H   = 380
+PREFS_H   = 440
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
@@ -1370,6 +1417,10 @@ class PrefsActionHandler(AppKit.NSObject):
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
             self._delegate.showEvents()
+        elif payload == "login:toggle":
+            set_login(not login_enabled())
+        elif payload == "haptics:toggle":
+            save_haptics(not load_haptics())
         elif payload == "quit":
             AppKit.NSApp.terminate_(None)
         elif payload.startswith("pillfont:"):
@@ -1814,6 +1865,7 @@ class NotchHost:
         self._panel.orderFrontRegardless()
         self._panel.makeKeyWindow()
         self._shown = True
+        tap_haptic()
         self._animate(True, self._token, None)
         self._start_auto_hide()
 
@@ -1872,6 +1924,11 @@ class HuddleDelegate(AppKit.NSObject):
         self._prefs_pop    = None
         self._prefs_wv     = None
         self._prefs_action = None
+
+        ud = Foundation.NSUserDefaults.standardUserDefaults()
+        if not ud.boolForKey_(LOGIN_ASKED_KEY):
+            ud.setBool_forKey_(True, LOGIN_ASKED_KEY)
+            set_login(True)
 
         self._vc = PopoverVC.alloc().init()
         self._vc.loadView()
