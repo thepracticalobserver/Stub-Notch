@@ -1618,51 +1618,55 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """Atoll style: a battery whose fill shows the charge, with the percent written on it. The number is drawn twice, black over the bright fill and white over the dark track, so it reads at any level."""
+        """A small outlined battery with the charge as an inset fill and the percent written on it: black over the fill, white over the empty part."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        pw, ph, cap = 27.0, 13.0, 1.5
-        px = W - pw - cap - 4.0
-        py = (H - ph) / 2
+        R = Foundation.NSMakeRect
+        pw, ph, cap = 25.0, 12.0, 1.5
+        px = W - pw - cap - 5.0
+        py = round((H - ph) / 2)
         if plugged:     fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
         elif pct <= 20: fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
-        else:           fill = AppKit.NSColor.colorWithWhite_alpha_(0.94, 1.0)
-        body = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 4.0, 4.0)
-        AppKit.NSColor.colorWithWhite_alpha_(0.20, 1.0).setFill()
-        body.fill()
-        fw = max(ph, pw * min(100, pct) / 100.0)
-        attrs_dark = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(9.5, 0.4),
-                      AppKit.NSForegroundColorAttributeName: AppKit.NSColor.blackColor()}
-        attrs_light = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(9.5, 0.4),
-                       AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor()}
+        else:           fill = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0)
+        # outline
+        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + 0.5, py + 0.5, pw - 1.0, ph - 1.0), 3.5, 3.5)
+        outline.setLineWidth_(1.0)
+        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setStroke()
+        outline.stroke()
+        # inset fill
+        inset = 1.8
+        iw, ih = pw - 2 * inset, ph - 2 * inset
+        fw = max(ih, iw * min(100, pct) / 100.0)
+        inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + inset, py + inset, iw, ih), 2.0, 2.0)
+        fnt = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(8.5, 0.5)
         txt = AppKit.NSString.stringWithString_(str(pct))
-        size = txt.sizeWithAttributes_(attrs_dark)
+        a_dark = {AppKit.NSFontAttributeName: fnt, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.blackColor()}
+        a_light = {AppKit.NSFontAttributeName: fnt, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor()}
+        size = txt.sizeWithAttributes_(a_dark)
         tp = P(px + (pw - size.width) / 2, py + (ph - size.height) / 2)
-        # track side: white digits
         AppKit.NSGraphicsContext.saveGraphicsState()
-        body.addClip()
-        txt.drawAtPoint_withAttributes_(tp, attrs_light)
-        # fill side: the bright fill with black digits on top
+        inner.addClip()
+        txt.drawAtPoint_withAttributes_(tp, a_light)
         AppKit.NSGraphicsContext.saveGraphicsState()
-        AppKit.NSBezierPath.bezierPathWithRect_(Foundation.NSMakeRect(px, py, fw, ph)).addClip()
+        AppKit.NSBezierPath.bezierPathWithRect_(R(px + inset, py, fw, ph)).addClip()
         fill.setFill()
-        body.fill()
-        txt.drawAtPoint_withAttributes_(tp, attrs_dark)
+        inner.fill()
+        txt.drawAtPoint_withAttributes_(tp, a_dark)
         AppKit.NSGraphicsContext.restoreGraphicsState()
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        AppKit.NSColor.colorWithWhite_alpha_(0.55, 1.0).setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px + pw + 0.7, py + ph / 2 - 2.4, cap, 4.8), 0.8, 0.8).fill()
+        # tip
+        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setFill()
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + pw + 0.6, py + ph / 2 - 2.0, cap, 4.0), 0.7, 0.7).fill()
         if plugged:
-            cx, cy = px - 7.0, H / 2
+            cx, cy = px - 6.0, py + ph / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.1, cy + 4.0)); bolt.lineToPoint_(P(cx - 2.4, cy - 0.2))
-            bolt.lineToPoint_(P(cx - 0.3, cy - 0.2)); bolt.lineToPoint_(P(cx - 1.1, cy - 4.0))
-            bolt.lineToPoint_(P(cx + 2.4, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.2))
+            bolt.moveToPoint_(P(cx + 1.0, cy + 3.8)); bolt.lineToPoint_(P(cx - 2.2, cy - 0.2))
+            bolt.lineToPoint_(P(cx - 0.3, cy - 0.2)); bolt.lineToPoint_(P(cx - 1.0, cy - 3.8))
+            bolt.lineToPoint_(P(cx + 2.2, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.2))
             bolt.closePath()
             AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
             bolt.fill()
