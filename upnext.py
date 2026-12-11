@@ -69,27 +69,30 @@ def _fetch_single_month(store, year, month):
                 color = f"rgb({r},{g},{b})"
         join_link = extract_join_link(notes + " " + location + " " + url_str)
         # participation: 0=unknown,1=pending,2=accepted,3=declined,4=tentative
-        accepted = True
-        declined = False
-        attendees = ev.attendees()
+        accepted   = True
+        declined   = False
+        has_others = False
+        attendees  = ev.attendees()
         if attendees:
             for a in attendees:
                 if a.isCurrentUser():
-                    status = a.participantStatus()
+                    status   = a.participantStatus()
                     declined = (status == 3)
                     accepted = (status == 2)
-                    break
+                else:
+                    has_others = True
         if declined: continue
         events.append({
-            "date":      start.strftime("%Y-%m-%d"),
-            "title":     title,
-            "start":     start.strftime("%-I:%M %p"),
-            "end":       end.strftime("%-I:%M %p"),
-            "start_dt":  start.isoformat(),
-            "end_dt":    end.isoformat(),
-            "color":     color,
-            "join_link": join_link or "",
-            "accepted":  accepted,
+            "date":       start.strftime("%Y-%m-%d"),
+            "title":      title,
+            "start":      start.strftime("%-I:%M %p"),
+            "end":        end.strftime("%-I:%M %p"),
+            "start_dt":   start.isoformat(),
+            "end_dt":     end.isoformat(),
+            "color":      color,
+            "join_link":  join_link or "",
+            "accepted":   accepted,
+            "has_others": has_others,
         })
     return events
 
@@ -1080,6 +1083,16 @@ class JoinHandler(AppKit.NSObject):
             AppKit.NSWorkspace.sharedWorkspace().openURL_(
                 Foundation.NSURL.URLWithString_(native))
             return
+        if 'meet.google.com/' in url_str:
+            ns_url   = Foundation.NSURL.URLWithString_(url_str)
+            home     = Foundation.NSHomeDirectory()
+            app_path = home + "/Applications/Chrome Apps.localized/Google Meet.app"
+            app_url  = Foundation.NSURL.fileURLWithPath_(app_path)
+            cfg      = AppKit.NSWorkspaceOpenConfiguration.configuration()
+            AppKit.NSWorkspace.sharedWorkspace()\
+                .openURLs_withApplicationAtURL_configuration_completionHandler_(
+                    [ns_url], app_url, cfg, None)
+            return
         AppKit.NSWorkspace.sharedWorkspace().openURL_(
             Foundation.NSURL.URLWithString_(url_str))
 
@@ -1218,7 +1231,7 @@ class HuddleDelegate(AppKit.NSObject):
     def _countdown_label(self):
         now = datetime.datetime.now()
         today_str = now.date().isoformat()
-        upcoming = [e for e in self._events if e['date'] == today_str]
+        upcoming = [e for e in self._events if e['date'] == today_str and e.get('has_others', False)]
         if not upcoming:
             return None
         upcoming.sort(key=lambda e: e['start_dt'])
@@ -1323,8 +1336,6 @@ class HuddleDelegate(AppKit.NSObject):
         menu = AppKit.NSMenu.alloc().init()
         prefsItem   = menu.addItemWithTitle_action_keyEquivalent_(
             "Preferences",    objc.selector(self.menuPrefs_,    signature=b'v@:@'), "")
-        yearItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Year View",      objc.selector(self.menuYearView_, signature=b'v@:@'), "")
         refreshItem = menu.addItemWithTitle_action_keyEquivalent_(
             "Refresh",        objc.selector(self.menuRefresh_,  signature=b'v@:@'), "")
         infoItem    = menu.addItemWithTitle_action_keyEquivalent_(
@@ -1332,7 +1343,7 @@ class HuddleDelegate(AppKit.NSObject):
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
             "Quit UpNext",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
-        for item in [prefsItem, yearItem, refreshItem, infoItem, quitItem]:
+        for item in [prefsItem, refreshItem, infoItem, quitItem]:
             item.setTarget_(self)
             item.setEnabled_(True)
         event = AppKit.NSApp.currentEvent()
@@ -1392,7 +1403,7 @@ class HuddleDelegate(AppKit.NSObject):
         AppKit.NSApp.activateIgnoringOtherApps_(True)
         alert = AppKit.NSAlert.alloc().init()
         alert.setMessageText_("UpNext")
-        alert.setInformativeText_("Version 3.0\n© 2026 James Joice. All rights reserved.")
+        alert.setInformativeText_("Version 3.3\n© 2026 James Joice. All rights reserved.")
         alert.addButtonWithTitle_("OK")
         alert.runModal()
 
