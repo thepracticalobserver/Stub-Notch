@@ -1364,29 +1364,41 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """Just the percent in white, with a green bolt in front of it while plugged in."""
+        """The percent inside a solid pill: green when plugged in (with a bolt), red when low, light otherwise. Dark text on a solid fill stays readable."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        low = (pct <= 20 and not plugged)
-        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+        if plugged:     col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
+        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
+        else:           col = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0)
+        ink = AppKit.NSColor.blackColor()
+        pw, ph, cap = 36.0, 17.0, 2.0
+        px = W - pw - cap - 4.0
+        py = (H - ph) / 2
+        col.setFill()
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(px, py, pw, ph), 5.0, 5.0).fill()
+        AppKit.NSColor.colorWithWhite_alpha_(0.55, 1.0).setFill()
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 3.0, cap, 6.0), 1.0, 1.0).fill()
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.7),
                  AppKit.NSForegroundColorAttributeName: ink}
-        txt = AppKit.NSString.stringWithString_(f"{pct}%")
+        txt = AppKit.NSString.stringWithString_(str(pct))
         size = txt.sizeWithAttributes_(attrs)
-        tx = W - 4.0 - size.width
-        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
+        bolt_w = 8.0 if plugged else 0.0
+        tx = px + (pw - size.width - bolt_w) / 2 + bolt_w
+        txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs)
         if plugged:
-            cx, cy = tx - 7.0, H / 2
+            cx, cy = tx - 5.0, py + ph / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
-            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
-            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
+            bolt.moveToPoint_(P(cx + 1.3, cy + 4.8)); bolt.lineToPoint_(P(cx - 2.8, cy - 0.3))
+            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.3, cy - 4.8))
+            bolt.lineToPoint_(P(cx + 2.8, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
             bolt.closePath()
-            AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
+            ink.setFill()
             bolt.fill()
 
 
