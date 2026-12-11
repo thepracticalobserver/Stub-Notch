@@ -1247,6 +1247,13 @@ class NotchPanel(AppKit.NSPanel):
     def canBecomeMainWindow(self): return False
 
 
+objc.loadBundle("QuartzCore", globals(), bundle_identifier="com.apple.QuartzCore")
+def _bez(a, b, c, d):
+    return objc.lookUpClass("CAMediaTimingFunction").functionWithControlPoints____(a, b, c, d)
+SPRING_OPEN  = _bez(0.28, 1.22, 0.44, 1.0)   # a little overshoot, like Atoll's open spring
+SPRING_CLOSE = _bez(0.4, 0.0, 0.2, 1.0)
+EASE_OUT     = _bez(0.2, 0.0, 0.0, 1.0)
+
 NOTCH_TOP_R = 19.0   # concave "ears" where the panel meets the top edge (Atoll / boring.notch open shape)
 NOTCH_BOT_R = 24.0   # rounded bottom corners
 
@@ -1277,6 +1284,86 @@ class NotchBox(AppKit.NSView):
         path.fill()
 
 
+def read_battery():
+    """(percent, charging) from pmset, or None on a Mac without a battery."""
+    try:
+        import subprocess
+        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3).stdout
+        m = re.search(r"(\d+)%;\s*([A-Za-z ]+)", out)
+        if not m or "InternalBattery" not in out:
+            return None
+        state = m.group(2).strip().lower()
+        return int(m.group(1)), (state.startswith("charging") or state.startswith("finishing") or state.startswith("charged"))
+    except Exception:
+        return None
+
+
+class BatteryView(AppKit.NSView):
+    """Percent text and a small battery glyph, drawn in white on the black notch band."""
+    def initWithFrame_(self, frame):
+        self = objc.super(BatteryView, self).initWithFrame_(frame)
+        if self is not None:
+            self._info = None
+        return self
+
+    @objc.python_method
+    def set_info(self, info):
+        self._info = info
+        self.setHidden_(info is None)
+        self.setNeedsDisplay_(True)
+
+    def drawRect_(self, rect):
+        if not self._info:
+            return
+        pct, charging = self._info
+        b = self.bounds()
+        W, H = b.size.width, b.size.height
+        bw, bh = 24.0, 11.5
+        bx = W - bw - 4.0
+        by = (H - bh) / 2
+        white = AppKit.NSColor.whiteColor()
+        # shell
+        shell = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(bx, by, bw, bh), 3.2, 3.2)
+        white.colorWithAlphaComponent_(0.55).setStroke()
+        shell.setLineWidth_(1.0)
+        shell.stroke()
+        # cap
+        cap = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(bx + bw + 0.8, by + bh / 2 - 2.0, 1.8, 4.0), 0.9, 0.9)
+        white.colorWithAlphaComponent_(0.55).setFill()
+        cap.fill()
+        # level
+        if charging:   col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.20, 0.78, 0.35, 1.0)
+        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.27, 0.23, 1.0)
+        else:           col = white
+        fw = max(2.0, (bw - 3.0) * min(100, pct) / 100.0)
+        fill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(bx + 1.5, by + 1.5, fw, bh - 3.0), 1.8, 1.8)
+        col.setFill()
+        fill.fill()
+        # bolt
+        if charging:
+            cx, cy = bx + bw / 2, by + bh / 2
+            bolt = AppKit.NSBezierPath.bezierPath()
+            bolt.moveToPoint_(Foundation.NSMakePoint(cx + 1.2, cy + 4.2))
+            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 2.6, cy - 0.4))
+            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 0.2, cy - 0.4))
+            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 1.2, cy - 4.2))
+            bolt.lineToPoint_(Foundation.NSMakePoint(cx + 2.6, cy + 0.4))
+            bolt.lineToPoint_(Foundation.NSMakePoint(cx + 0.2, cy + 0.4))
+            bolt.closePath()
+            AppKit.NSColor.blackColor().colorWithAlphaComponent_(0.85).setFill()
+            bolt.fill()
+        # percent
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(12.0, 0.4),
+                 AppKit.NSForegroundColorAttributeName: white}
+        txt = f"{pct}%"
+        size = AppKit.NSString.stringWithString_(txt).sizeWithAttributes_(attrs)
+        AppKit.NSString.stringWithString_(txt).drawAtPoint_withAttributes_(
+            Foundation.NSMakePoint(bx - 6.0 - size.width, (H - size.height) / 2), attrs)
+
+
 class Hotspot(AppKit.NSView):
     """Invisible click target over the notch. Also stands in for the status item button."""
     def initWithDelegate_(self, delegate):
@@ -1284,7 +1371,37 @@ class Hotspot(AppKit.NSView):
         if self is not None:
             self._delegate = delegate
         return self
+    # hover: open after the pointer has rested on the notch for a moment, so a quick pass never opens it
+    DWELL = 0.6
+    def updateTrackingAreas(self):
+        objc.super(Hotspot, self).updateTrackingAreas()
+        for ta in list(self.trackingAreas()):
+            self.removeTrackingArea_(ta)
+        ta = AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+            self.bounds(),
+            AppKit.NSTrackingMouseEnteredAndExited | AppKit.NSTrackingActiveAlways | AppKit.NSTrackingInVisibleRect,
+            self, None)
+        self.addTrackingArea_(ta)
+    def mouseEntered_(self, event):
+        self._cancel_dwell()
+        self._dwell = AppKit.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            self.DWELL, self, objc.selector(self.dwellFired_, signature=b'v@:@'), None, False)
+    def mouseExited_(self, event):
+        self._cancel_dwell()
+    @objc.python_method
+    def _cancel_dwell(self):
+        t = getattr(self, '_dwell', None)
+        if t is not None:
+            t.invalidate()
+            self._dwell = None
+    def dwellFired_(self, timer):
+        self._dwell = None
+        d = self._delegate
+        inside = Foundation.NSPointInRect(AppKit.NSEvent.mouseLocation(), self.window().frame())
+        if inside and AppKit.NSEvent.pressedMouseButtons() == 0 and not d._pop.isShown():
+            d.togglePopover_(self)
     def mouseDown_(self, event):
+        self._cancel_dwell()
         self._delegate.togglePopover_(self)
     def rightMouseDown_(self, event):
         self._delegate._showContextMenu()
@@ -1301,6 +1418,7 @@ class NotchHost:
         self._vc = vc
         self._shown = False
         self._monitor = None
+        self._token = 0
         sc = notch_screen()
         x, w, h = notch_rect(sc)
         top = sc.frame().origin.y + sc.frame().size.height
@@ -1330,9 +1448,12 @@ class NotchHost:
         self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
                                            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
         self._box = NotchBox.alloc().init()
-        vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 2)
-        vc.view().layer().setMaskedCorners_(3)
+        vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 4)
+        vc.view().setAutoresizingMask_(1 | 4 | 8)        # keep the top and the centre while the panel grows
         self._box.addSubview_(vc.view())
+        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 110, 34))
+        self._battery.setAutoresizingMask_(1 | 8)         # stays at the top right
+        self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
 
     # status-item surface
@@ -1342,21 +1463,71 @@ class NotchHost:
     def isShown(self): return self._shown
     def setContentSize_(self, size): pass
 
+    @staticmethod
+    def _spring(t, response, zeta):
+        """Position of a unit spring released at 0 heading for 1 (Atoll opens with response 0.42, damping 0.8)."""
+        import math
+        w = 2 * math.pi / response
+        if zeta >= 1.0:
+            return 1 - math.exp(-w * t) * (1 + w * t)
+        wd = w * math.sqrt(1 - zeta * zeta)
+        return 1 - math.exp(-zeta * w * t) * (math.cos(wd * t) + (zeta * w / wd) * math.sin(wd * t))
+
+    def _animate(self, a, b, opening, tok, done):
+        import time as _t
+        t0 = _t.time()
+        response, zeta, total = (0.42, 0.8, 0.75) if opening else (0.34, 1.0, 0.4)
+        panel, view, bat = self._panel, self._vc.view(), self._battery
+        def lerp(x, y, k): return x + (y - x) * k
+        def tick(timer):
+            if tok != self._token:
+                timer.invalidate(); return
+            t = _t.time() - t0
+            k = self._spring(min(t, total), response, zeta)
+            if t >= total:
+                k = 1.0
+            r = Foundation.NSMakeRect(lerp(a.origin.x, b.origin.x, k), lerp(a.origin.y, b.origin.y, k),
+                                      lerp(a.size.width, b.size.width, k), lerp(a.size.height, b.size.height, k))
+            panel.setFrame_display_(r, True)
+            if opening:
+                alpha = max(0.0, min(1.0, (min(t, total) - 0.10) / 0.22))
+            else:
+                alpha = max(0.0, 1.0 - min(t, total) / 0.12)
+            view.setAlphaValue_(alpha); bat.setAlphaValue_(alpha)
+            if t >= total:
+                timer.invalidate()
+                if done: done()
+        timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(1.0 / 120.0, True, tick)
+        Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
+
+    def refresh_battery(self):
+        self._battery.set_info(read_battery())
+
     def showRelativeToRect_ofView_preferredEdge_(self, rect, view, edge):
         sc = notch_screen()
         x, w, h = notch_rect(sc)
         f  = sc.frame()
         pw = POPOVER_W + 2 * NOTCH_TOP_R
         ph = MAX_POP_H + h
-        self._box.setFrame_(Foundation.NSMakeRect(0, 0, pw, ph))
+        top = f.origin.y + f.size.height
+        end   = Foundation.NSMakeRect(f.origin.x + x + w / 2 - pw / 2, top - ph, pw, ph)
+        start = Foundation.NSMakeRect(f.origin.x + x, top - h, w, h)
+        self._token += 1
+        # lay the content out at full size first, then shrink the window to the notch; the content keeps its top and centre
+        self._panel.setFrame_display_(end, True)
         self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(NOTCH_TOP_R, 0))
-        self._panel.setFrame_display_(Foundation.NSMakeRect(
-            f.origin.x + x + w / 2 - pw / 2, f.origin.y + f.size.height - ph, pw, ph), True)
-        self._panel.setAlphaValue_(0.0)
+        self._battery.setFrame_(Foundation.NSMakeRect(pw - NOTCH_TOP_R - 110.0, ph - h, 110.0, h))
+        self.refresh_battery()
+        self._vc.view().setAlphaValue_(0.0)
+        self._battery.setAlphaValue_(0.0)
+        self._panel.setFrame_display_(start, True)
+        self._panel.setAlphaValue_(1.0)
         self._panel.orderFrontRegardless()
         self._panel.makeKeyWindow()
-        self._panel.animator().setAlphaValue_(1.0)
         self._shown = True
+
+        self._animate(start, end, opening=True, tok=self._token, done=None)
+
         def outside(ev):
             pt = AppKit.NSEvent.mouseLocation()
             if not (Foundation.NSPointInRect(pt, self._panel.frame())
@@ -1369,8 +1540,20 @@ class NotchHost:
         if self._monitor is not None:
             AppKit.NSEvent.removeMonitor_(self._monitor)
             self._monitor = None
-        self._panel.orderOut_(None)
+        if not self._shown:
+            return
         self._shown = False
+        self._token += 1
+        tok = self._token
+        sc = notch_screen()
+        x, w, h = notch_rect(sc)
+        f = sc.frame()
+        top = f.origin.y + f.size.height
+        start = Foundation.NSMakeRect(f.origin.x + x, top - h, w, h)
+        def done():
+            if tok == self._token:
+                self._panel.orderOut_(None)
+        self._animate(self._panel.frame(), start, opening=False, tok=tok, done=done)
 
 
 class HuddleDelegate(AppKit.NSObject):
@@ -1602,6 +1785,8 @@ class HuddleDelegate(AppKit.NSObject):
         AppKit.NSApplication.sharedApplication().terminate_(None)
 
     def timerFired_(self, _timer):
+        if NOTCH_MODE and hasattr(self, '_host'):
+            self._host.refresh_battery()
         if self._store:
             self._events = fetch_month_events(self._store)
         self._update_icon()
