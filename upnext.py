@@ -4,7 +4,7 @@ UpNext — macOS menu bar app, dot-style popover.
 NSStatusItem + NSPopover + WKWebView. Reads macOS Calendar via EventKit.
 """
 
-import re, datetime, calendar, json
+import os, re, datetime, calendar, json
 import objc
 import AppKit
 import WebKit
@@ -1901,6 +1901,633 @@ def watch_power(callback):
         t = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(3.0, True, lambda _t: callback())
         return t
 
+def lock_log(msg):
+    """Append to ~/Library/Logs/Stub-lock.log so a lock screen problem can be diagnosed afterwards."""
+    try:
+        with open(os.path.expanduser("~/Library/Logs/Stub-lock.log"), "a") as fh:
+            fh.write(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except Exception:
+        pass
+
+
+EMOJI_RULES_PY = [["🥡", ["takeout", "take-out", "takeaway", "delivery order"]], ["🍬", ["sugar", "snack", "sweets"]], ["🌿", ["stay clean", "stay sober", "sober"]], ["🌴", ["ooo", "leave", "holiday", "vacation", "closed", "off", "pto"]], ["🎉", ["party", "celebrat", "offsite", "social", "happy hour"]], ["🎓", ["bootcamp", "training", "workshop", "webinar", "onboarding", "enablement", "kt"]], ["🚀", ["kick off", "kickoff", "launch", "release"]], ["🙋", ["office hour", "q&a", "qna", "ama"]], ["💡", ["jam", "brainstorm", "ideation", "idea"]], ["📈", ["revdrop", "pipeline", "forecast", "pricing", "sales", "sdr", "gtm", "quota", "speed to close", "revenue", "marketing"]], ["🖥️", ["demo", "presentation", "present", "deck", "dry run", "walkthrough"]], ["🎤", ["interview", "panel", "keynote", "talk", "town hall", "all hands"]], ["🔍", ["review", "audit", "retro", "health", "analysis"]], ["💬", ["standup", "huddle", "sync", "catch up", "catchup", "check-in", "check in", "chat", "touch base"]], ["🤝", ["1:1", "<>", "meet", "intro", "trumpet", "partner", "customer", "client"]], ["🍽️", ["lunch", "dinner", "breakfast", "brunch", "break"]], ["🍗", ["chicken", "turkey", "poultry"]], ["🥩", ["meat", "steak", "beef", "mutton", "lamb", "pork"]], ["🐟", ["fish", "salmon", "prawn", "shrimp", "seafood"]], ["🥚", ["egg"]], ["🥛", ["milk", "curd", "yogurt", "yoghurt", "dairy", "cheese", "butter", "paneer"]], ["🍞", ["bread", "bun", "toast", "bakery"]], ["🍎", ["fruit", "apple", "banana", "mango", "orange", "grape", "berry", "berries"]], ["🥦", ["veg", "salad", "onion", "tomato", "potato", "carrot", "spinach", "greens"]], ["🍚", ["rice", "dal", "atta", "flour", "grain", "pasta", "noodle"]], ["☕", ["coffee", "tea", "chai"]], ["🍕", ["pizza", "burger", "lunch", "dinner", "breakfast", "snack", "cook", "recipe", "restaurant"]], ["🛒", ["grocer", "supermarket", "shopping"]], ["📓", ["notebook", "notepad", "diary", "journal", "book"]], ["✏️", ["pen", "pencil", "stationer", "marker", "eraser", "highlighter"]], ["📚", ["read", "library", "textbook", "study", "homework", "exam", "class", "course"]], ["🎙️", ["record", "podcast", "mic", "voiceover"]], ["🎬", ["video", "film", "shoot", "edit", "reel", "movie"]], ["💻", ["laptop", "code", "deploy", "bug", "pull request", "commit", "website", "app"]], ["📞", ["call", "phone", "ring"]], ["✉️", ["mail", "email", "reply", "inbox", "letter"]], ["📦", ["parcel", "package", "courier", "delivery", "deliver", "pickup", "ship"]], ["💳", ["pay", "bill", "invoice", "rent", "emi", "fee", "subscription", "recharge", "refund"]], ["💰", ["bank", "tax", "salary", "budget", "transfer", "invest", "loan", "insurance"]], ["💊", ["medicine", "tablet", "pill", "pharmacy", "vitamin", "dose"]], ["🩺", ["doctor", "dentist", "clinic", "hospital", "checkup", "appointment", "therapy"]], ["🏋️", ["gym", "workout", "exercise", "run", "yoga", "walk", "swim", "cycle"]], ["🧺", ["laundry", "iron", "clothes", "wash"]], ["🧹", ["clean", "sweep", "mop", "dust", "tidy"]], ["🔧", ["fix", "repair", "service", "plumber", "electrician", "mechanic"]], ["🚗", ["car", "petrol", "fuel", "drive", "parking", "uber", "taxi", "bike"]], ["✈️", ["flight", "ticket", "passport", "visa", "airport", "trip", "travel", "hotel", "pack"]], ["🎂", ["birthday", "cake", "anniversary", "party", "gift", "wedding"]], ["🌱", ["plant", "water", "garden", "flower"]], ["🐶", ["dog", "puppy", "vet", "pet", "cat"]], ["🔑", ["key", "lock", "password", "renew"]], ["📝", ["form", "sign", "submit", "document", "file", "report", "write", "draft", "notes"]], ["📅", ["meeting", "schedule", "book a", "plan"]], ["🎁", ["surprise", "present"]]]   # same list as EMOJI_RULES in the popover script; keep in sync
+
+
+def emoji_for(title):
+    """Same matching as emojiFor() in the popover script."""
+    t = str(title or "").lower()
+    words = [w for w in re.split(r"[^a-z0-9]+", t) if w]
+    for emoji, keys in EMOJI_RULES_PY:
+        for k in keys:
+            if re.search(r"[ :<&-]", k):
+                hit = k in t
+            elif len(k) <= 4:
+                hit = any(w in (k, k + "s", k + "ing") for w in words)
+            else:
+                hit = any(w.startswith(k) for w in words)
+            if hit:
+                return emoji
+    return "\U0001F5D3\uFE0F"
+
+
+LOCK_WIDGET_KEY = "UpNextLockWidget"      # defaults key: set to NO to hide the lock screen widget
+
+
+def session_locked():
+    """True while the screen is locked (the session dictionary carries CGSSessionScreenIsLocked)."""
+    try:
+        import ctypes
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+        ptr = cg.CGSessionCopyCurrentDictionary()
+        if not ptr:
+            return False
+        d = objc.objc_object(c_void_p=ptr)
+        return bool(d.get("CGSSessionScreenIsLocked", 0))
+    except Exception:
+        return False
+
+
+def saver_active():
+    """True while the screensaver is running (its engine process is alive)."""
+    try:
+        for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
+            if str(a.bundleIdentifier() or "") in ("com.apple.ScreenSaver.Engine", "com.apple.screensaver"):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+class SkyLight:
+    """The few private SkyLight calls that put a window in a space above the lock screen."""
+    def __init__(self):
+        import ctypes
+        self.c = ctypes
+        self.lib = ctypes.CDLL("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight")
+        L = self.lib
+        L.SLSMainConnectionID.restype = ctypes.c_int
+        L.SLSSpaceCreate.restype = ctypes.c_uint64
+        L.SLSSpaceCreate.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        L.SLSSpaceSetAbsoluteLevel.argtypes = [ctypes.c_int, ctypes.c_uint64, ctypes.c_int]
+        L.SLSShowSpaces.argtypes = [ctypes.c_int, ctypes.c_void_p]
+        L.SLSHideSpaces.argtypes = [ctypes.c_int, ctypes.c_void_p]
+        L.SLSSpaceAddWindowsAndRemoveFromSpaces.argtypes = [ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+        L.SLSSpaceDestroy.argtypes = [ctypes.c_int, ctypes.c_uint64]
+        self.cid = L.SLSMainConnectionID()
+
+    def _arr(self, items):
+        a = Foundation.NSArray.arrayWithArray_(items)
+        return a, objc.pyobjc_id(a)
+
+    def make_space(self, level=400):
+        sp = self.lib.SLSSpaceCreate(self.cid, 1, None)
+        self.lib.SLSSpaceSetAbsoluteLevel(self.cid, sp, level)
+        keep, ptr = self._arr([Foundation.NSNumber.numberWithUnsignedLongLong_(sp)])
+        self.lib.SLSShowSpaces(self.cid, ptr)
+        return sp
+
+    def add_window(self, sp, win_number):
+        keep, ptr = self._arr([Foundation.NSNumber.numberWithInt_(int(win_number))])
+        self.lib.SLSSpaceAddWindowsAndRemoveFromSpaces(self.cid, sp, ptr, 7)
+
+    def drop_space(self, sp):
+        try:
+            keep, ptr = self._arr([Foundation.NSNumber.numberWithUnsignedLongLong_(sp)])
+            self.lib.SLSHideSpaces(self.cid, ptr)
+            self.lib.SLSSpaceDestroy(self.cid, sp)
+        except Exception:
+            pass
+
+
+class LockView(AppKit.NSView):
+    """Battery ring with a laptop glyph and the percent beneath it, then the next event, centred, no background."""
+    def initWithFrame_(self, frame):
+        self = objc.super(LockView, self).initWithFrame_(frame)
+        if self is not None:
+            self.batt = None
+            self.line1 = "Nothing planned"
+            self.line2 = ""
+        return self
+
+    def isOpaque(self):
+        return False
+
+    def drawRect_(self, rect):
+        b = self.bounds()
+        W, H = b.size.width, b.size.height
+        white = AppKit.NSColor.whiteColor()
+        sh = AppKit.NSShadow.alloc().init()
+        sh.setShadowColor_(AppKit.NSColor.colorWithCalibratedWhite_alpha_(0.0, 0.35))
+        sh.setShadowBlurRadius_(5.0)
+        sh.setShadowOffset_(Foundation.NSMakeSize(0, -1))
+        sh.set()
+        green = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.32, 0.85, 0.40, 1.0)
+        font = AppKit.NSFont.systemFontOfSize_weight_(17.0, 0.55)
+        pct, col = None, white
+        if self.batt:
+            pct, plugged = self.batt
+            col = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(1.0, 0.34, 0.30, 1.0) if (pct <= 20 and not plugged) else white
+        pctxt = ("%d%%" % pct) if pct is not None else "--"
+        fa = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: white}
+        pw = Foundation.NSString.stringWithString_(pctxt).sizeWithAttributes_(fa).width + 2
+        LAP, CAL, G = 30.0, 21.0, 9.0                 # laptop glyph, calendar glyph, gap
+        has_ev = self.line2 != "-"
+        used = LAP + 6 + pw + (G + 6 + G + CAL + 7 if has_ev else 0)
+        lpara = AppKit.NSMutableParagraphStyle.alloc().init()
+        lpara.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
+        lpara.setAlignment_(AppKit.NSTextAlignmentLeft)
+        tat = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: white,
+               AppKit.NSParagraphStyleAttributeName: lpara}
+        ts = Foundation.NSString.stringWithString_(self.line1)
+        maxw = W - 24 - used
+        bb = ts.sizeWithAttributes_({AppKit.NSFontAttributeName: font})
+        tw, th = min(maxw, bb.width + 4), bb.height          # always one line: cut with an ellipsis if too long
+        total = used + (tw if has_ev else 0)
+        x = (W - total) / 2
+        cy = H - 8 - 22                               # row centre; everything sits on this line
+        # laptop glyph, tinted by battery state
+        try:
+            img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("laptopcomputer", None)
+            cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(23.0, AppKit.NSFontWeightLight)
+            cfg = cfg.configurationByApplyingConfiguration_(AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(col))
+            img = img.imageWithSymbolConfiguration_(cfg)
+            sz = img.size()
+            img.drawInRect_(Foundation.NSMakeRect(x + (LAP - sz.width) / 2, cy - sz.height / 2, sz.width, sz.height))
+        except Exception:
+            pass
+        x += LAP + 6
+        Foundation.NSString.stringWithString_(pctxt).drawAtPoint_withAttributes_(
+            Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 - font.descender() * 0 - 1), fa)
+        x += pw
+        if not has_ev:
+            return
+        x += G
+        da = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.7)}
+        Foundation.NSString.stringWithString_("\u2022").drawAtPoint_withAttributes_(
+            Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 - 1), da)
+        x += 6 + G
+        # calendar glyph drawn by hand: page, header bar, day dots, corner badge
+        ix, iy, iw, ih = x, cy - 10.0, 21.0, 20.0
+        red = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(1.0, 0.27, 0.23, 1.0)
+        white.setStroke(); white.setFill()
+        page = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(ix + 0.8, iy + 0.8, iw - 1.6, ih - 1.6), 4.0, 4.0)
+        page.setLineWidth_(1.7)
+        page.stroke()
+        bar = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(ix + 0.8, iy + ih - 6.2, iw - 1.6, 5.4), 2.7, 2.7)
+        bar.fill()
+        for r_ in range(2):
+            for c_ in range(4):
+                AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(ix + 3.4 + c_ * 3.8, iy + 3.2 + r_ * 3.6, 2.1, 2.1))
+        AppKit.NSBezierPath.bezierPathWithOvalInRect_(Foundation.NSMakeRect(ix + iw - 5.0, iy + ih - 4.5, 6.5, 6.5)).fill()
+        x += CAL + 7
+        ts.drawWithRect_options_attributes_(Foundation.NSMakeRect(x, cy - th / 2 - 1, tw, th + 2),
+            AppKit.NSStringDrawingUsesLineFragmentOrigin | AppKit.NSStringDrawingTruncatesLastVisibleLine, tat)
+
+
+class LockCard(AppKit.NSView):
+    """Glass card like the music widget: calendar tile, title, time, and a progress bar with start and time left."""
+    def initWithFrame_(self, frame):
+        self = objc.super(LockCard, self).initWithFrame_(frame)
+        if self is not None:
+            self.info = None
+            self.glass = False
+        return self
+
+    def isOpaque(self):
+        return False
+
+    ROW = 76.0
+
+    def drawRect_(self, rect):
+        if not self.info:
+            return
+        b = self.bounds()
+        W, H = b.size.width, b.size.height
+        white = AppKit.NSColor.whiteColor()
+        soft = AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.65)
+        if not self.glass:
+            edge = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                Foundation.NSMakeRect(0.5, 0.5, W - 1, H - 1), 26, 26)
+            edge.setLineWidth_(1.0)
+            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.20).setStroke()
+            edge.stroke()
+        def span(secs):
+            m = max(1, int(secs / 60))
+            return ("%dh %dm" % (m // 60, m % 60)) if m >= 60 and m % 60 else ("%dh" % (m // 60) if m >= 60 else "%dm" % m)
+        para = AppKit.NSMutableParagraphStyle.alloc().init()
+        para.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
+        for i, (title, st, en, now) in enumerate(self.info):
+            top = H - 12.0 - i * self.ROW                       # top edge of this row
+            if i:
+                AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.14).setFill()
+                AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(22.0, top + 6.0, W - 44.0, 1.0))
+            tx, ts_ = 18.0, 54.0
+            ty = top - 10.0 - ts_
+            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.16).setFill()
+            AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                Foundation.NSMakeRect(tx, ty, ts_, ts_), 15, 15).fill()
+            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.22).setStroke()
+            rim = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                Foundation.NSMakeRect(tx + 0.5, ty + 0.5, ts_ - 1, ts_ - 1), 14.5, 14.5)
+            rim.setLineWidth_(1.0)
+            rim.stroke()
+            ea = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_(30.0)}
+            estr = Foundation.NSString.stringWithString_(emoji_for(title))
+            esz = estr.sizeWithAttributes_(ea)
+            estr.drawAtPoint_withAttributes_(Foundation.NSMakePoint(tx + (ts_ - esz.width) / 2, ty + (ts_ - esz.height) / 2), ea)
+            x = tx + ts_ + 14
+            w = W - x - 20
+            def line(text, font, color, y, h):
+                Foundation.NSString.stringWithString_(text).drawInRect_withAttributes_(
+                    Foundation.NSMakeRect(x, y, w, h),
+                    {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: color,
+                     AppKit.NSParagraphStyleAttributeName: para})
+            line(title, AppKit.NSFont.systemFontOfSize_weight_(15.5, 0.6), white, ty + ts_ - 24.0, 21)
+            rng = "%s \u2013 %s" % (st.strftime("%-I:%M %p"), en.strftime("%-I:%M %p"))
+            if st.date() != now.date():
+                rng = ("Tomorrow" if st.date() == now.date() + datetime.timedelta(days=1) else st.strftime("%a %-d %b")) + " \u2022 " + rng
+            left = ("%s left" % span((en - now).total_seconds())) if st <= now else ("in " + span((st - now).total_seconds()))
+            line(rng + " \u2022 " + left, AppKit.NSFont.systemFontOfSize_weight_(12.5, 0.4), soft, ty + 8.0, 17)
+
+
+class Ticker2(AppKit.NSObject):
+    """Selector target for notifications and timers (pyobjc blocks do not cover distributed notifications)."""
+    def initWithOwner_(self, owner):
+        self = objc.super(Ticker2, self).init()
+        if self is not None:
+            self.owner = owner
+        return self
+
+    def event_(self, note):
+        self.owner.on_event(str(note.name()))
+
+    def tick_(self, t):
+        self.owner.on_tick()
+
+
+class LockWidget:
+    """Next event and battery ring under the clock on the lock screen.
+
+    The window lives in a private SkyLight space that sits above the lock screen. That space and
+    window are thrown away and rebuilt on every lock, unlock, screensaver and wake event, and a
+    watchdog rebuilds them if the window ever goes missing while locked, so coming back from the
+    screensaver to the lock screen always brings the widget back."""
+    SIZE = (260.0, 70.0)
+    CARD = (430.0, 98.0)
+    CARD_TOP = 0.60            # top edge of the event card, as a fraction of the screen height
+    TOP_FRAC = 0.257          # distance of the widget's top edge from the top of the screen, as a fraction of its height
+
+    def __init__(self, get_events, log=None, fetch=None):
+        self._get_events = get_events
+        self._fetch = fetch
+        self._log = log or (lambda m: None)
+        try:
+            self._sl = SkyLight()
+        except Exception as e:
+            self._sl = None
+            self._log("lock widget: SkyLight unavailable: %r" % (e,))
+        self._panel = None
+        self._view = None
+        self._space = None
+        self._card = self._cardview = self._fx = None
+        self._best = None
+        self._bests = []
+        self._target = Ticker2.alloc().initWithOwner_(self)
+        dn = Foundation.NSDistributedNotificationCenter.defaultCenter()
+        for n in ("com.apple.screenIsLocked", "com.apple.screenIsUnlocked", "com.apple.screensaver.didstart",
+                  "com.apple.screensaver.didstop", "com.apple.screensaver.willstop"):
+            dn.addObserver_selector_name_object_suspensionBehavior_(
+                self._target, "event:", n, None, Foundation.NSNotificationSuspensionBehaviorDeliverImmediately)
+        nc = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
+        for n in (AppKit.NSWorkspaceScreensDidWakeNotification, AppKit.NSWorkspaceSessionDidBecomeActiveNotification,
+                  AppKit.NSWorkspaceSessionDidResignActiveNotification, AppKit.NSWorkspaceDidWakeNotification):
+            nc.addObserver_selector_name_object_(self._target, "event:", n, None)
+        self._timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+            4.0, self._target, "tick:", None, True)
+        Foundation.NSRunLoop.currentRunLoop().addTimer_forMode_(self._timer, Foundation.NSRunLoopCommonModes)
+        self._ticks = 0
+        self._cache = []
+        Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(5.0, True, lambda _t: self._snap())
+
+    @objc.python_method
+    def _top_frac(self):
+        v = Foundation.NSUserDefaults.standardUserDefaults().floatForKey_("UpNextLockTop")
+        return v if 0.05 < v < 0.9 else self.TOP_FRAC
+
+    @objc.python_method
+    def _snap(self):
+        evs = self._get_events()
+        if not evs and self._fetch and not session_locked():
+            try:
+                evs = self._fetch()
+            except Exception:
+                evs = []
+        if evs and not session_locked():
+            self._cache = evs
+
+    # ---- content
+    @objc.python_method
+    def _enabled(self):
+        ud = Foundation.NSUserDefaults.standardUserDefaults()
+        return ud.objectForKey_(LOCK_WIDGET_KEY) is None or ud.boolForKey_(LOCK_WIDGET_KEY)
+
+    @objc.python_method
+    def _next_event_lines(self):
+        now = datetime.datetime.now()
+        best = None
+        cands = []
+        evs = self._get_events() or []
+        if evs:
+            self._cache = evs                    # the calendar can come back empty while locked: keep the last good list
+        else:
+            evs = getattr(self, "_cache", [])
+        if not evs and self._fetch:
+            try:
+                evs = self._fetch() or []
+                if evs:
+                    self._cache = evs
+            except Exception as e:
+                self._log("lock widget: fetch failed: %r" % (e,))
+        if getattr(self, "_logged_n", None) != len(evs):
+            self._logged_n = len(evs)
+            self._log("lock widget: %d events (live list %s)" % (len(evs), "empty" if not self._get_events() else "ok"))
+        for e in evs:
+            if e.get("all_day") or e.get("reminder"):
+                continue
+            try:
+                st = datetime.datetime.fromisoformat(e["start_dt"]); en = datetime.datetime.fromisoformat(e["end_dt"])
+            except Exception:
+                continue
+            if en <= now:
+                continue
+            cands.append((st, en, e))
+            if best is None or st < best[0]:
+                best = (st, en, e)
+        cands.sort(key=lambda c: c[0])
+        self._bests = cands[:1]       # one event only; raise the 1 to show more rows (the card grows to fit)
+        self._best = best
+        if not best:
+            return "Nothing planned", "-"
+        st, en, e = best
+        title = e.get("title") or "Event"
+        clock = st.strftime("%-I:%M %p")
+        def span(mins):
+            mins = max(1, mins)
+            return ("%dh %dm" % (mins // 60, mins % 60)) if mins >= 60 and mins % 60 else ("%dh" % (mins // 60) if mins >= 60 else "%dm" % mins)
+        if st <= now:
+            return "%s \u2022 %s \u2022 %s left" % (clock, title, span(int((en - now).total_seconds() / 60))), ""
+        mins = int((st - now).total_seconds() / 60)
+        if st.date() == now.date():
+            return "%s \u2022 %s \u2022 in %s" % (clock, title, span(mins)), ""
+        day = "Tomorrow" if st.date() == now.date() + datetime.timedelta(days=1) else st.strftime("%a")
+        return "%s %s \u2022 %s" % (day, clock, title), ""
+
+    @objc.python_method
+    def _refresh(self):
+        if not self._view:
+            return
+        self._view.batt = read_battery()
+        self._next_event_lines()
+        self._view.line1, self._view.line2 = "", "-"          # the line carries the battery only
+        self._view.setNeedsDisplay_(True)
+        if self._cardview is not None:
+            now = datetime.datetime.now()
+            rows = [(c[2].get("title") or "Event", c[0], c[1], now) for c in self._bests]
+            self._cardview.info = rows or None
+            self._fx.setHidden_(not rows)
+            self._cardview.setNeedsDisplay_(True)
+
+    # ---- window and space
+    @objc.python_method
+    def _teardown(self):
+        if self._panel is not None:
+            try:
+                self._panel.orderOut_(None)
+                self._panel.close()
+            except Exception:
+                pass
+        had_dbg = bool(getattr(self, "_dbg", []))
+        for pn, sp in getattr(self, "_dbg", []):
+            try:
+                if pn is not None:
+                    pn.orderOut_(None); pn.close()
+            except Exception:
+                pass
+            if sp is not None:
+                self._sl.drop_space(sp)
+        self._dbg = []
+        if self._space is not None and self._sl and self._panel is not None and not had_dbg:
+            self._sl.drop_space(self._space)
+        self._drop_card(self._card)
+        self._panel = self._view = self._space = None
+        self._card = self._cardview = self._fx = None
+
+    @objc.python_method
+    def _drop_card(self, card):
+        if card is not None:
+            try:
+                card.orderOut_(None); card.close()
+            except Exception:
+                pass
+
+    @objc.python_method
+    def _build_cal(self):
+        """Calibration: numbered bars down the screen; the number is the row centre as a fraction of the screen height."""
+        sc = AppKit.NSScreen.screens()[0]
+        f = sc.frame()
+        sp = self._sl.make_space(400)
+        self._dbg = [(None, sp)]
+        for i, frac in enumerate([0.14, 0.17, 0.20, 0.23, 0.26, 0.29, 0.32, 0.35, 0.38, 0.41]):
+            w, h = 150.0, 22.0
+            x = f.origin.x + (f.size.width - w) / 2 + (-170.0 if i % 2 else 170.0)
+            y = f.origin.y + f.size.height - f.size.height * frac - h / 2
+            panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+                Foundation.NSMakeRect(x, y, w, h), AppKit.NSWindowStyleMaskBorderless | (1 << 7),
+                AppKit.NSBackingStoreBuffered, False, sc)
+            panel.setOpaque_(False)
+            panel.setBackgroundColor_(AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.9, 0.1, 0.1, 0.9))
+            panel.setLevel_(1000)
+            panel.setIgnoresMouseEvents_(True)
+            panel.setReleasedWhenClosed_(False)
+            tf = AppKit.NSTextField.labelWithString_("%.2f" % frac)
+            tf.setTextColor_(AppKit.NSColor.whiteColor())
+            tf.setFont_(AppKit.NSFont.boldSystemFontOfSize_(13.0))
+            tf.setAlignment_(AppKit.NSTextAlignmentCenter)
+            tf.setFrame_(Foundation.NSMakeRect(0, 2, w, 18))
+            panel.contentView().addSubview_(tf)
+            panel.orderFrontRegardless()
+            self._sl.add_window(sp, panel.windowNumber())
+            self._dbg.append((panel, None))
+        self._panel = self._dbg[1][0]
+        self._space = sp
+
+    @objc.python_method
+    def _build_debug(self):
+        """Marker windows A to F at different space and window levels, to learn which ones show on the lock screen."""
+        combos = [(400, 1000), (400, 2147483631), (1000, 1000), (10000, 1000), (2147483647, 1000), (2147483647, 2147483631)]
+        sc = AppKit.NSScreen.screens()[0]
+        f = sc.frame()
+        self._dbg = []
+        for i, (sl, wl) in enumerate(combos):
+            w, h = 300.0, 30.0
+            x = f.origin.x + (f.size.width - w) / 2
+            y = f.origin.y + f.size.height - f.size.height * self.TOP_FRAC - 36.0 * (i + 1)
+            panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+                Foundation.NSMakeRect(x, y, w, h), AppKit.NSWindowStyleMaskBorderless | (1 << 7),
+                AppKit.NSBackingStoreBuffered, False, sc)
+            panel.setOpaque_(False)
+            panel.setBackgroundColor_(AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.9, 0.1, 0.1, 1.0))
+            panel.setLevel_(wl)
+            panel.setIgnoresMouseEvents_(True)
+            panel.setReleasedWhenClosed_(False)
+            tf = AppKit.NSTextField.labelWithString_("%s  space %d  window %d" % ("ABCDEF"[i], sl, wl))
+            tf.setTextColor_(AppKit.NSColor.whiteColor())
+            tf.setFrame_(Foundation.NSMakeRect(8, 5, w - 16, 20))
+            panel.contentView().addSubview_(tf)
+            panel.orderFrontRegardless()
+            sp = self._sl.make_space(sl)
+            self._sl.add_window(sp, panel.windowNumber())
+            self._dbg.append((panel, sp))
+        self._panel = self._dbg[0][0]
+        self._space = self._dbg[0][1]
+
+    @objc.python_method
+    def _build(self, fade=False):
+        if not self._sl:
+            return
+        if Foundation.NSUserDefaults.standardUserDefaults().boolForKey_("UpNextLockCal"):
+            return self._build_cal()
+        if Foundation.NSUserDefaults.standardUserDefaults().boolForKey_("UpNextLockDebug"):
+            return self._build_debug()
+        sc = AppKit.NSScreen.screens()[0]          # the display that carries the menu bar and the lock clock
+        f = sc.frame()
+        w, h = self.SIZE
+        x = f.origin.x + (f.size.width - w) / 2
+        y = f.origin.y + f.size.height - f.size.height * self._top_frac() - h
+        panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+            Foundation.NSMakeRect(x, y, w, h), AppKit.NSWindowStyleMaskBorderless | (1 << 7),
+            AppKit.NSBackingStoreBuffered, False, sc)
+        panel.setOpaque_(False)
+        panel.setBackgroundColor_(AppKit.NSColor.clearColor())
+        panel.setHasShadow_(False)
+        panel.setLevel_(1000)
+        panel.setIgnoresMouseEvents_(True)
+        panel.setReleasedWhenClosed_(False)
+        panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                     | AppKit.NSWindowCollectionBehaviorStationary
+                                     | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+                                     | AppKit.NSWindowCollectionBehaviorIgnoresCycle)
+        view = LockView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, w, h))
+        panel.setContentView_(view)
+        if fade:
+            panel.setAlphaValue_(0.0)
+        panel.orderFrontRegardless()
+        self._panel, self._view = panel, view
+        self._space = self._sl.make_space()
+        self._sl.add_window(self._space, panel.windowNumber())
+        # the event card: blurred glass with the card drawn on top, in the same space
+        self._next_event_lines()
+        cw = self.CARD[0]
+        ch = 24.0 + max(1, len(self._bests)) * LockCard.ROW
+        card_top = f.size.height * self._top_frac() + 60.0          # directly under the battery line
+        cpanel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
+            Foundation.NSMakeRect(f.origin.x + (f.size.width - cw) / 2, f.origin.y + f.size.height - card_top - ch, cw, ch),
+            AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False, sc)
+        cpanel.setOpaque_(False)
+        cpanel.setBackgroundColor_(AppKit.NSColor.clearColor())
+        cpanel.setHasShadow_(False)
+        cpanel.setLevel_(1000)
+        cpanel.setIgnoresMouseEvents_(True)
+        cpanel.setReleasedWhenClosed_(False)
+        cpanel.setCollectionBehavior_(panel.collectionBehavior())
+        box = AppKit.NSView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
+        cv = LockCard.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
+        try:
+            fx = AppKit.NSGlassEffectView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))   # liquid glass
+            fx.setCornerRadius_(30.0)
+            try:
+                fx.setStyle_(1)                                # clear liquid glass
+            except Exception:
+                pass
+            fx.setTintColor_(AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.06))
+            fx.setContentView_(cv)
+            box.addSubview_(fx)
+            cv.glass = True
+        except Exception:
+            fx = AppKit.NSVisualEffectView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
+            fx.setMaterial_(13)
+            fx.setBlendingMode_(0)
+            fx.setState_(1)
+            fx.setWantsLayer_(True)
+            fx.layer().setCornerRadius_(26.0)
+            fx.layer().setMasksToBounds_(True)
+            box.addSubview_(fx)
+            box.addSubview_(cv)
+        cpanel.setContentView_(box)
+        if fade:
+            cpanel.setAlphaValue_(0.0)
+        cpanel.orderFrontRegardless()
+        self._card, self._cardview, self._fx = cpanel, cv, fx
+        self._sl.add_window(self._space, cpanel.windowNumber())
+        self._refresh()
+        panel.orderFrontRegardless()
+        cpanel.orderFrontRegardless()
+        if fade:
+            def _go(ctx):
+                ctx.setDuration_(0.7)
+                panel.animator().setAlphaValue_(1.0)
+                cpanel.animator().setAlphaValue_(1.0)
+            AppKit.NSAnimationContext.runAnimationGroup_completionHandler_(_go, None)
+
+    @objc.python_method
+    def rebuild(self, why="", fade=True):
+        ok = session_locked() and self._enabled() and not saver_active()
+        old = None
+        if ok and not fade and self._panel is not None and not getattr(self, "_dbg", []):
+            old = (self._panel, self._space, self._card)          # silent swap: build the new one first, then drop the old one
+            self._panel = self._view = self._space = None
+            self._card = self._cardview = self._fx = None
+        else:
+            self._teardown()
+        if ok:
+            try:
+                self._build(fade)
+                self._log("lock widget: built (%s)" % why)
+            except Exception as e:
+                self._log("lock widget: build failed (%s): %r" % (why, e))
+        if old:
+            try:
+                old[0].orderOut_(None); old[0].close()
+            except Exception:
+                pass
+            self._drop_card(old[2])
+            self._sl.drop_space(old[1])
+
+    @objc.python_method
+    def on_event(self, name):
+        # the lock state settles a moment after the notification, so look again shortly after as well
+        self.rebuild(name)
+        Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.6, False, lambda _t: self.rebuild(name + "+0.6s", fade=False))
+
+    @objc.python_method
+    def on_tick(self):
+        locked = session_locked() and self._enabled() and not saver_active()
+        if not locked:
+            if self._panel is not None:
+                self._teardown()
+            return
+        alive = self._panel is not None and self._panel.isVisible() and self._space is not None
+        if not alive:
+            self.rebuild("watchdog")
+            return
+        self._ticks += 1
+        self._refresh()
+        if self._ticks % 5 == 0:              # every 20 s, rebuild anyway: costs nothing and heals a silently dropped window
+            self.rebuild("refresh", fade=False)
+
 
 class Hotspot(AppKit.NSView):
     """Invisible click target over the notch. Also stands in for the status item button."""
@@ -2275,6 +2902,7 @@ class HuddleDelegate(AppKit.NSObject):
             self._si   = self._host
             self._pop  = self._host
             self._host.start_charge_watch()
+            self._lock = LockWidget(lambda: self._events, log=lock_log, fetch=lambda: fetch_month_events(self._store) if self._store else [])
             self._update_icon()
         else:
             self._si = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
