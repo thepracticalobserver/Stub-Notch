@@ -166,6 +166,7 @@ def fetch_reminders(store, y0, m0, y1, m1):
 def fetch_month_events(store):
     """Fetch prev, current, and next month events for navigation."""
     try:
+        store.reset()                          # drop cached objects so deleted or edited events are re-read
         store.refreshSourcesIfNecessary()
     except Exception:
         pass
