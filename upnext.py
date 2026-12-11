@@ -948,6 +948,24 @@ document.addEventListener('contextmenu', function(e) {
   window.webkit.messageHandlers.join.postMessage('prefs:open');
 });
 
+// swipe sideways with two fingers to change the day
+(function() {
+  var acc = 0, lock = false, idle = null;
+  window.addEventListener('wheel', function(e) {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    clearTimeout(idle);
+    idle = setTimeout(function() { acc = 0; lock = false; }, 160);   // a new gesture starts after a short pause
+    if (lock) return;
+    acc += e.deltaX;
+    if (Math.abs(acc) > 40) {
+      var d = parseD(selectedDate); d.setDate(d.getDate() + (acc > 0 ? 1 : -1));
+      lock = true; acc = 0;
+      selectDateStr(fmtD(d));
+    }
+  }, { passive: false });
+})();
+
 function selectDateStr(dateStr) {
   var dir = (typeof selectedDate === 'string' && dateStr !== selectedDate) ? (dateStr > selectedDate ? 'fwd' : 'back') : '';
   selectedDate = dateStr;
@@ -1618,55 +1636,27 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """A small outlined battery with the charge as an inset fill and the percent written on it: black over the fill, white over the empty part."""
+        """Just the percent in white, with a green bolt in front of it while plugged in."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        R = Foundation.NSMakeRect
-        pw, ph, cap = 25.0, 12.0, 1.5
-        px = W - pw - cap - 5.0
-        py = round((H - ph) / 2)
-        if plugged:     fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
-        elif pct <= 20: fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
-        else:           fill = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0)
-        # outline
-        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + 0.5, py + 0.5, pw - 1.0, ph - 1.0), 3.5, 3.5)
-        outline.setLineWidth_(1.0)
-        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setStroke()
-        outline.stroke()
-        # inset fill
-        inset = 1.8
-        iw, ih = pw - 2 * inset, ph - 2 * inset
-        fw = max(ih, iw * min(100, pct) / 100.0)
-        inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + inset, py + inset, iw, ih), 2.0, 2.0)
-        fnt = AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(8.5, 0.5)
-        txt = AppKit.NSString.stringWithString_(str(pct))
-        a_dark = {AppKit.NSFontAttributeName: fnt, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.blackColor()}
-        a_light = {AppKit.NSFontAttributeName: fnt, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor()}
-        size = txt.sizeWithAttributes_(a_dark)
-        tp = P(px + (pw - size.width) / 2, py + (ph - size.height) / 2)
-        AppKit.NSGraphicsContext.saveGraphicsState()
-        inner.addClip()
-        txt.drawAtPoint_withAttributes_(tp, a_light)
-        AppKit.NSGraphicsContext.saveGraphicsState()
-        AppKit.NSBezierPath.bezierPathWithRect_(R(px + inset, py, fw, ph)).addClip()
-        fill.setFill()
-        inner.fill()
-        txt.drawAtPoint_withAttributes_(tp, a_dark)
-        AppKit.NSGraphicsContext.restoreGraphicsState()
-        AppKit.NSGraphicsContext.restoreGraphicsState()
-        # tip
-        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(px + pw + 0.6, py + ph / 2 - 2.0, cap, 4.0), 0.7, 0.7).fill()
+        low = (pct <= 20 and not plugged)
+        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+                 AppKit.NSForegroundColorAttributeName: ink}
+        txt = AppKit.NSString.stringWithString_(f"{pct}%")
+        size = txt.sizeWithAttributes_(attrs)
+        tx = W - 4.0 - size.width
+        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
         if plugged:
-            cx, cy = px - 6.0, py + ph / 2
+            cx, cy = tx - 7.0, H / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.0, cy + 3.8)); bolt.lineToPoint_(P(cx - 2.2, cy - 0.2))
-            bolt.lineToPoint_(P(cx - 0.3, cy - 0.2)); bolt.lineToPoint_(P(cx - 1.0, cy - 3.8))
-            bolt.lineToPoint_(P(cx + 2.2, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.2))
+            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
+            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
+            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
             bolt.closePath()
             AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
             bolt.fill()
@@ -1780,7 +1770,7 @@ class NotchHost:
         vc.view().setAutoresizingMask_(0)
         self._clip.addSubview_(vc.view())
         self._box.addSubview_(self._clip)
-        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 70, 34))
+        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
@@ -1850,7 +1840,7 @@ class NotchHost:
 
     def _layout(self, W, H):
         """Battery sits in the band, in from the right; the page is placed by _apply as the shape grows."""
-        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 70.0 - 14.0, H - self._band, 70.0, self._band))
+        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
         gx = NOTCH_TOP_R + 14.0
 
     def _apply(self, k):
