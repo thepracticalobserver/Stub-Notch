@@ -1439,6 +1439,7 @@ class NotchHost:
         self._shown = False
         self._monitor = None
         self._token = 0
+        self._band = 34.0
         sc = notch_screen()
         x, w, h = notch_rect(sc)
         top = sc.frame().origin.y + sc.frame().size.height
@@ -1469,10 +1470,10 @@ class NotchHost:
                                            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
         self._box = NotchBox.alloc().init()
         vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 4)
-        vc.view().setAutoresizingMask_(1 | 4 | 8)        # keep the top and the centre while the panel grows
+        vc.view().setAutoresizingMask_(0)
         self._box.addSubview_(vc.view())
         self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 64, 34))
-        self._battery.setAutoresizingMask_(1 | 8)         # stays at the top right
+        self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
 
@@ -1509,6 +1510,7 @@ class NotchHost:
             r = Foundation.NSMakeRect(lerp(a.origin.x, b.origin.x, k), lerp(a.origin.y, b.origin.y, k),
                                       lerp(a.size.width, b.size.width, k), lerp(a.size.height, b.size.height, k))
             panel.setFrame_display_(r, True)
+            self._layout(r.size.width, r.size.height)
             if opening:
                 alpha = max(0.0, min(1.0, (min(t, total) - 0.10) / 0.22))
             else:
@@ -1519,6 +1521,13 @@ class NotchHost:
                 if done: done()
         timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(1.0 / 120.0, True, tick)
         Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
+
+    def _layout(self, W, H):
+        """Content is centred and hangs from the bottom of the notch band; the battery sits at the band's top right."""
+        v = self._vc.view()
+        vw, vh = v.frame().size.width, v.frame().size.height
+        v.setFrameOrigin_(Foundation.NSMakePoint((W - vw) / 2, H - self._band - vh))
+        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 64.0, H - self._band, 64.0, self._band))
 
     def refresh_battery(self):
         self._battery.set_info(read_battery())
@@ -1533,10 +1542,8 @@ class NotchHost:
         end   = Foundation.NSMakeRect(f.origin.x + x + w / 2 - pw / 2, top - ph, pw, ph)
         start = Foundation.NSMakeRect(f.origin.x + x, top - h, w, h)
         self._token += 1
-        # lay the content out at full size first, then shrink the window to the notch; the content keeps its top and centre
-        self._panel.setFrame_display_(end, True)
-        self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(NOTCH_TOP_R, 0))
-        self._battery.setFrame_(Foundation.NSMakeRect(pw - NOTCH_TOP_R - 64.0, ph - h, 64.0, h))
+        self._band = h
+        self._layout(start.size.width, start.size.height)
         self.refresh_battery()
         self._vc.view().setAlphaValue_(0.0)
         self._battery.setAlphaValue_(0.0)
