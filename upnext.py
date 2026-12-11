@@ -789,6 +789,10 @@ html.dark .tk.inv .tk-stub::after {
   font-size: 10px; font-weight: 700; color: #fff; line-height: 1;
 }
 .tk-dot.dk { color: #1F2A22; }
+#tip { position: fixed; z-index: 50; display: none; background: #1c1c1e; border: 0.5px solid #3a3a3c; border-radius: 10px; padding: 7px 10px; pointer-events: none; animation: tip-in 0.12s ease-out both; }
+#tip b { display: block; font-size: 12px; font-weight: 600; color: #fff; line-height: 1.3; }
+#tip span { display: block; margin-top: 2px; font: 500 10px var(--mono); color: #8e8e93; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .tk-emo { display: none; }
 @keyframes go-fwd  { from { opacity: 0; transform: translateX(18px); }  to { opacity: 1; transform: none; } }
 @keyframes go-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
@@ -947,6 +951,33 @@ document.addEventListener('contextmenu', function(e) {
   e.preventDefault();
   window.webkit.messageHandlers.join.postMessage('prefs:open');
 });
+
+// full title and time range when you rest on an event
+(function() {
+  var tip = null, timer = null;
+  function hide() { clearTimeout(timer); if (tip) tip.style.display = 'none'; }
+  document.addEventListener('mouseover', function(e) {
+    var t = e.target.closest ? e.target.closest('.tk') : null;
+    clearTimeout(timer);
+    if (!t || !t.dataset.t) { hide(); return; }
+    timer = setTimeout(function() {
+      if (!tip) { tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip); }
+      tip.innerHTML = '<b></b><span></span>';
+      tip.firstChild.textContent = t.dataset.t;
+      tip.lastChild.textContent = t.dataset.r;
+      tip.style.display = 'block';
+      var r = t.getBoundingClientRect();
+      tip.style.left = Math.max(4, r.left) + 'px';
+      tip.style.width = Math.min(r.width, window.innerWidth - r.left - 6) + 'px';
+      var h = tip.getBoundingClientRect().height;
+      var top = Math.min(r.top, window.innerHeight - h - 4);
+      tip.style.top = Math.max(2, top) + 'px';
+    }, 380);
+  });
+  document.addEventListener('mouseleave', hide);
+  document.addEventListener('wheel', hide, { passive: true });
+  document.addEventListener('click', hide);
+})();
 
 // swipe sideways with two fingers to change the day
 (function() {
@@ -1123,6 +1154,8 @@ function renderEvents(dateStr) {
   }
 }
 
+function hhmm(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+
 function evRow(ev, mode) {
   var zoomLink = (ev.join_link && ev.join_link.indexOf('zoom.us') >= 0) ? ev.join_link : '';   // only Zoom is joined from here
   var inv = (mode === 'now' || mode === 'next');
@@ -1156,7 +1189,7 @@ function evRow(ev, mode) {
   var i = Math.min(rowIndex++, 8);
   return '<div class="row'+(inv ? ' hi' : '')+(mode === 'past' ? ' past' : '')+'" style="--i:'+i+';--c:'+ev.color+'">'
     + '<div class="rail"><i></i></div>'
-    + '<div class="'+cls+'"'+onclick+onctx+'>'
+    + '<div class="'+cls+'"'+onclick+onctx+' data-t="'+esc(ev.title).replace(/"/g,'&quot;')+'" data-r="'+hhmm(ev.start_dt)+(ev.all_day || ev.reminder ? '' : ' \u2013 '+hhmm(ev.end_dt))+'">'
     + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+(ev.reminder ? 'R' : initial(ev.title))+'</span><span class="tk-emo">'+emojiFor(ev.title, ev.reminder ? '\uD83D\uDD14' : null)+'</span>'
     + '<span class="tk-time"'+(ev.all_day ? ' style="font-size:8px"' : '')+'>'+stubTime+'</span></div>'
     + '<div class="tk-body"><span class="tk-title">'+esc(ev.title)+'</span>'
@@ -1645,7 +1678,7 @@ class BatteryView(AppKit.NSView):
         P = Foundation.NSMakePoint
         low = (pct <= 20 and not plugged)
         ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.0, 0.4),
                  AppKit.NSForegroundColorAttributeName: ink}
         txt = AppKit.NSString.stringWithString_(f"{pct}%")
         size = txt.sizeWithAttributes_(attrs)
