@@ -1109,11 +1109,8 @@ function renderEvents(dateStr) {
 function evRow(ev, mode) {
   var zoomLink = (ev.join_link && ev.join_link.indexOf('zoom.us') >= 0) ? ev.join_link : '';   // only Zoom is joined from here
   var inv = (mode === 'now' || mode === 'next');
-  var cls = 'tk' + (inv ? ' inv' : '') + (ev.accepted ? '' : ' pending') + ' clickable';
-  var openMsg = zoomLink ? zoomLink
-    : (ev.reminder ? 'x-apple-reminderkit://'
-    : 'caldate:' + ev.start_dt);
-  var onclick = ' onclick="window.webkit.messageHandlers.join.postMessage(\''+openMsg+'\')"';
+  var cls = 'tk' + (inv ? ' inv' : '') + (ev.accepted ? '' : ' pending') + (zoomLink ? ' clickable' : '');
+  var onclick = zoomLink ? ' onclick="window.webkit.messageHandlers.join.postMessage(\''+zoomLink+'\')"' : '';
   var dateParts = ev.date.split('-');
   var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
   var ctxMsg = zoomLink ? 'copy:'+zoomLink : 'prefs:open';
