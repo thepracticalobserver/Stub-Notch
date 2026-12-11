@@ -709,6 +709,20 @@ html.dark .tk.inv .tk-stub::after {
   font-size: 11px;
 }
 
+
+/* ── wide notch layout: date + week strip on the left, tickets on the right ── */
+.left { display: contents; }
+html.wide, html.wide body { width: 602px; }
+html.wide body { flex-direction: row; padding: 0 6px 10px 14px; gap: 18px; }
+html.wide .left { display: flex; flex-direction: column; width: 244px; flex-shrink: 0; }
+html.wide .hdr { margin: 0 0 8px; padding: 6px 0 5px; }
+html.wide .hdr-greeting { font-size: 17px; }
+html.wide .cal-wrap { margin: 0; }
+html.wide .cal-head { margin: 0 0 4px; }
+html.wide .events-pane { padding: 0 6px 0 0; }
+html.wide .row { margin-right: 0; }
+html.wide .events-day-lbl, html.wide .sec { padding-left: 2px; }
+
 /* ── footer ── */
 .footer { flex-shrink: 0; border-top: 1px solid var(--line); }
 .foot-row { padding: 7px 16px; font-size: 12px; color: var(--sub); cursor: pointer; }
@@ -953,15 +967,17 @@ def generate_html(events, mode=None):
 </div>"""
 
     return f"""<!DOCTYPE html>
-<html class="{bc}" {accent_style}><head>
+<html class="{bc}{' wide' if NOTCH_MODE else ''}" {accent_style}><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{CSS}</style>
 </head><body>
+<div class="left">
 <div class="hdr">
   <div class="hdr-greeting">{date_str}</div>
 </div>
 {cal_html}
+</div>
 <div class="events-pane" id="events-pane"></div>
 <script>{JS}</script>
 <script>init({events_json}, '{today_str}');</script>
@@ -1038,8 +1054,12 @@ html, body {{ height:100%; }} body {{ display:block; overflow-y:auto; padding-bo
 
 PREFS_W   = 200
 PREFS_H   = 430
+NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
+if NOTCH_MODE:    # Atoll's open notch is wide and short: 640 x 200 including the notch band
+    POPOVER_W = 640 - 2 * 19
+    MAX_POP_H = 200 - 34
 
 # Fixed-height sections (px)
 _HDR_H  = 61   # padding + greeting + meta
@@ -1197,7 +1217,6 @@ class PrefsActionHandler(AppKit.NSObject):
 
 
 # ── notch host ─────────────────────────────────────────────────────────────────
-NOTCH_MODE = True   # False = classic menu bar icon + popover
 
 def notch_screen():
     for sc in AppKit.NSScreen.screens():
@@ -1228,13 +1247,34 @@ class NotchPanel(AppKit.NSPanel):
     def canBecomeMainWindow(self): return False
 
 
+NOTCH_TOP_R = 19.0   # concave "ears" where the panel meets the top edge (Atoll / boring.notch open shape)
+NOTCH_BOT_R = 24.0   # rounded bottom corners
+
 class NotchBox(AppKit.NSView):
-    """Black body that hangs from the notch: square at the top, rounded at the bottom."""
+    """Black body in Atoll's notch shape: flares out at the top edge, rounded at the bottom."""
     def drawRect_(self, rect):
-        b = self.bounds()
+        W = self.bounds().size.width
+        H = self.bounds().size.height
+        tr, br = NOTCH_TOP_R, NOTCH_BOT_R
+        P = Foundation.NSMakePoint
+        path = AppKit.NSBezierPath.bezierPath()
+        def quad(to, ctl):
+            cur = path.currentPoint()
+            path.curveToPoint_controlPoint1_controlPoint2_(
+                to,
+                P(cur.x + 2.0/3.0 * (ctl.x - cur.x), cur.y + 2.0/3.0 * (ctl.y - cur.y)),
+                P(to.x  + 2.0/3.0 * (ctl.x - to.x),  to.y  + 2.0/3.0 * (ctl.y - to.y)))
+        path.moveToPoint_(P(0, H))
+        quad(P(tr, H - tr), P(tr, H))
+        path.lineToPoint_(P(tr, br))
+        quad(P(tr + br, 0), P(tr, 0))
+        path.lineToPoint_(P(W - tr - br, 0))
+        quad(P(W - tr, br), P(W - tr, 0))
+        path.lineToPoint_(P(W - tr, H - tr))
+        quad(P(W, H), P(W - tr, H))
+        path.closePath()
         AppKit.NSColor.blackColor().setFill()
-        r = Foundation.NSMakeRect(b.origin.x, b.origin.y, b.size.width, b.size.height + 24)
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(r, 20, 20).fill()
+        path.fill()
 
 
 class Hotspot(AppKit.NSView):
@@ -1281,7 +1321,7 @@ class NotchHost:
         self._hot = hp
 
         self._panel = NotchPanel.alloc().initWithContentRect_styleMask_backing_defer_(
-            Foundation.NSMakeRect(0, 0, POPOVER_W, MAX_POP_H),
+            Foundation.NSMakeRect(0, 0, POPOVER_W + 2 * NOTCH_TOP_R, MAX_POP_H),
             AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False)
         self._panel.setOpaque_(False)
         self._panel.setBackgroundColor_(AppKit.NSColor.clearColor())
@@ -1290,6 +1330,8 @@ class NotchHost:
         self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
                                            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
         self._box = NotchBox.alloc().init()
+        vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 2)
+        vc.view().layer().setMaskedCorners_(3)
         self._box.addSubview_(vc.view())
         self._panel.setContentView_(self._box)
 
@@ -1304,10 +1346,10 @@ class NotchHost:
         sc = notch_screen()
         x, w, h = notch_rect(sc)
         f  = sc.frame()
-        pw = POPOVER_W
+        pw = POPOVER_W + 2 * NOTCH_TOP_R
         ph = MAX_POP_H + h
         self._box.setFrame_(Foundation.NSMakeRect(0, 0, pw, ph))
-        self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(0, 0))
+        self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(NOTCH_TOP_R, 0))
         self._panel.setFrame_display_(Foundation.NSMakeRect(
             f.origin.x + x + w / 2 - pw / 2, f.origin.y + f.size.height - ph, pw, ph), True)
         self._panel.setAlphaValue_(0.0)
