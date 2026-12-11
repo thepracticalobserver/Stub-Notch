@@ -786,6 +786,7 @@ html.wide .cal-month-lbl { display: none; }
 html.wide .cal-nav { border: none; width: 18px; height: 18px; font-size: 16px; color: var(--sub); padding: 0 0 3px; }
 html.wide .cal-nav:hover { background: none; color: var(--text); }
 html.wide .sd-dow { font-size: 8.5px; }
+html.wide .sd-num, html.wide .sd.sel .sd-num { transform: none; transition: background 0.15s; }
 html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px; font-weight: 600; }
 html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
