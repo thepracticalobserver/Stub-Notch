@@ -359,10 +359,18 @@ def make_menubar_icon(day):
 # ── appearance ─────────────────────────────────────────────────────────────────
 
 APPEARANCE_KEY = "UpNextAppearanceBlack"
+COUNTDOWN_KEY   = "UpNextShowCountdown"
 REMINDERS_KEY   = "UpNextShowReminders"
 ALLDAY_KEY      = "UpNextShowAllDay"
 PILL_FONT_KEY   = "UpNextPillFont"
 PILL_STYLE_KEY  = "UpNextPillStyle"
+
+def load_show_countdown():
+    v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(COUNTDOWN_KEY)
+    return True if v is None else bool(v)
+
+def save_show_countdown(val):
+    Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(val, COUNTDOWN_KEY)
 
 def load_show_reminders():
     v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(REMINDERS_KEY)
@@ -876,6 +884,12 @@ function renderCalendar() {
   document.getElementById('cal-grid').innerHTML = html;
 }
 
+document.addEventListener('contextmenu', function(e) {
+  if (e.target.closest && e.target.closest('.tk.clickable')) return;
+  e.preventDefault();
+  window.webkit.messageHandlers.join.postMessage('prefs:open');
+});
+
 function selectDateStr(dateStr) {
   selectedDate = dateStr;
   renderCalendar();
@@ -988,7 +1002,7 @@ function evRow(ev, mode) {
     ? ' onclick="window.webkit.messageHandlers.join.postMessage(\''+ev.join_link+'\')"' : '';
   var dateParts = ev.date.split('-');
   var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
-  var ctxMsg = ev.join_link ? 'copy:'+ev.join_link : gcalUrl;
+  var ctxMsg = ev.join_link ? 'copy:'+ev.join_link : 'prefs:open';
   var onctx = ' oncontextmenu="event.preventDefault();window.webkit.messageHandlers.join.postMessage(\''+ctxMsg+'\')"';
 
   var foot, bar = '';
@@ -1106,6 +1120,7 @@ def generate_prefs_html(current_mode, cals=None):
                      f'<span class="cal-name">{_esc(ctitle)}</span></div>')
     cal_section = ('<div class="prefs-title" style="margin-top:4px">Calendars</div>' + cal_rows) if cal_rows else ''
     rem_chk = ' on' if load_show_reminders() else ''
+    cd_chk = ' on' if load_show_countdown() else ''
     allday_on = load_show_allday()
     allday_chk = ' on' if allday_on else ''
     cur_font = load_pill_font()
@@ -1127,29 +1142,18 @@ html, body {{ height:100%; }} body {{ display:block; overflow-y:auto; padding-bo
 </style>
 </head><body>
 {cal_section}
-<div class="prefs-title" style="margin-top:4px">Appearance</div>
-{row('system','System')}
-{row('light','Light')}
-{row('dark','Black (AMOLED)')}
-<div class="prefs-title" style="margin-top:4px">Accent Color</div>
-<div class="accent-row">{swatches}</div>
-<div class="prefs-title" style="margin-top:4px">Events</div>
+<div class="prefs-title" style="margin-top:4px">Show</div>
 <div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('reminders:toggle')">
-  <span class="mode-check{rem_chk}"></span>Show reminders</div>
+  <span class="mode-check{rem_chk}"></span>Reminders</div>
 <div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('allday:toggle')">
-  <span class="mode-check{allday_chk}"></span>Show all-day events</div>
-<div class="prefs-title" style="margin-top:4px">Pill Font</div>
-<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillfont:rounded')">
-  <span class="mode-check{fchk('rounded')}"></span>Rounded</div>
-<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillfont:mono')">
-  <span class="mode-check{fchk('mono')}"></span>Mono</div>
-<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('pillstyle:toggle')">
-  <span class="mode-check{pschk('light')}"></span>Light pill</div>
+  <span class="mode-check{allday_chk}"></span>All-day events</div>
+<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('countdown:toggle')">
+  <span class="mode-check{cd_chk}"></span>Meeting countdown</div>
 </body></html>"""
 
 
 PREFS_W   = 200
-PREFS_H   = 430
+PREFS_H   = 330
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
@@ -1182,6 +1186,9 @@ def _zoom_native_url(https_url):
 class JoinHandler(AppKit.NSObject):
     def userContentController_didReceiveScriptMessage_(self, uc, msg):
         url_str = str(msg.body())
+        if url_str == "prefs:open":
+            AppKit.NSApp.delegate().menuPrefs_(None)
+            return
         if url_str.startswith("copy:"):
             link = url_str[5:]
             pb = AppKit.NSPasteboard.generalPasteboard()
@@ -1306,6 +1313,11 @@ class PrefsActionHandler(AppKit.NSObject):
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
             self._delegate.applyAppearance_(load_appearance_mode())
+            self._delegate.refreshPrefsPanel()
+        elif payload == "countdown:toggle":
+            save_show_countdown(not load_show_countdown())
+            if getattr(self._delegate, '_host', None) is not None:
+                self._delegate._host.refresh_battery()
             self._delegate.refreshPrefsPanel()
         elif payload == "allday:toggle":
             save_show_allday(not load_show_allday())
@@ -1607,13 +1619,6 @@ class NotchHost:
         self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
-        self._gear = AppKit.NSButton.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 22, 22))
-        self._gear.setBordered_(False)
-        self._gear.setImage_(AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("gearshape", "Preferences"))
-        self._gear.setContentTintColor_(AppKit.NSColor.colorWithWhite_alpha_(0.72, 1.0))
-        self._gear.setTarget_(delegate)
-        self._gear.setAction_("menuPrefs:")
-        self._box.addSubview_(self._gear)
         self._cd = AppKit.NSTextField.labelWithString_("")
         self._cd.setFont_(AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.5, 0.4))
         self._cd.setTextColor_(AppKit.NSColor.colorWithWhite_alpha_(0.85, 1.0))
@@ -1688,9 +1693,8 @@ class NotchHost:
         """Battery sits in the band, in from the right; the page is placed by _apply as the shape grows."""
         self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
         gx = NOTCH_TOP_R + 14.0
-        self._gear.setFrame_(Foundation.NSMakeRect(gx, H - self._band + (self._band - 22.0) / 2, 22.0, 22.0))
         notch_left = (W - self._box.notch_w) / 2 - 8.0
-        self._cd.setFrame_(Foundation.NSMakeRect(gx + 26.0, H - self._band + (self._band - 14.0) / 2, max(0.0, notch_left - gx - 26.0), 14.0))
+        self._cd.setFrame_(Foundation.NSMakeRect(gx, H - self._band + (self._band - 14.0) / 2, max(0.0, notch_left - gx), 14.0))
 
     def _apply(self, k):
         box = self._box
@@ -1707,13 +1711,12 @@ class NotchHost:
         v.setFrameOrigin_(Foundation.NSMakePoint(fx - (x0 + tr), fy - y0))
         a = max(0.0, min(1.0, (k - 0.55) / 0.35))
         self._battery.setAlphaValue_(a)
-        self._gear.setAlphaValue_(a)
         self._cd.setAlphaValue_(a)
         box.setNeedsDisplay_(True)
 
     def refresh_battery(self):
         self._battery.set_info(read_battery())
-        info = self._delegate._countdown_label()
+        info = self._delegate._countdown_label() if load_show_countdown() else None
         self._cd.setStringValue_("" if not info else (f"{info[1]} · {info[2]}" if info[0] == "soon" else f"{info[1]} · {info[2]}"))
 
     def _animate(self, opening, tok, done):
@@ -1945,7 +1948,7 @@ class HuddleDelegate(AppKit.NSObject):
         self.refreshPrefsPanel()
 
         if NOTCH_MODE and getattr(self, '_host', None) is not None:
-            g = self._host._gear
+            g = self._host._battery
             self._prefs_pop.showRelativeToRect_ofView_preferredEdge_(g.bounds(), g, 1)
         else:
             btn = self._si.button()
