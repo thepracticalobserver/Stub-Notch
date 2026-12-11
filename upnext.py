@@ -2042,6 +2042,7 @@ class WeatherService:
         self._on_update = on_update
         self._log = log or (lambda m: None)
         self.temp = self.code = self.city = None
+        self.lo = self.hi = None
         self.is_day = True
         self.lat = self.lon = None
         self._mgr = self._delegate = None
@@ -2051,9 +2052,12 @@ class WeatherService:
                 self.temp, self.code, self.city = c.get("temp"), c.get("code"), c.get("city")
                 self.is_day = bool(c.get("day", True))
                 self.lat, self.lon = c.get("lat"), c.get("lon")
+                self.lo, self.hi = c.get("lo"), c.get("hi")
             except Exception:
                 pass
         try:
+            if Foundation.NSUserDefaults.standardUserDefaults().boolForKey_("UpNextNoLocation"):
+                raise RuntimeError("location disabled by UpNextNoLocation (used by test scripts)")
             ns = {}
             objc.loadBundle("CoreLocation", ns, bundle_path="/System/Library/Frameworks/CoreLocation.framework")
             objc.registerMetaDataForSelector(b"CLLocation", b"coordinate", {"retval": {"type": b"{CLLocationCoordinate2D=dd}"}})
@@ -2125,16 +2129,22 @@ class WeatherService:
             try:
                 import urllib.request
                 url = ("https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
-                       "&current=temperature_2m,weather_code,is_day&timezone=auto" % (lat, lon))
+                       "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto" % (lat, lon))
                 with urllib.request.urlopen(url, timeout=12) as r:
-                    cur = json.loads(r.read().decode("utf-8")).get("current", {})
+                    data = json.loads(r.read().decode("utf-8"))
+                cur = data.get("current", {})
                 t, code, day = cur.get("temperature_2m"), cur.get("weather_code"), cur.get("is_day", 1)
+                dl = data.get("daily", {})
+                lo_ = (dl.get("temperature_2m_min") or [None])[0]
+                hi_ = (dl.get("temperature_2m_max") or [None])[0]
             except Exception as e:
                 self._log("weather: fetch failed: %r" % (e,))
                 return
             def apply():
                 if t is not None:
                     self.temp, self.code, self.is_day = float(t), int(code or 0), bool(day)
+                    self.lo = float(lo_) if lo_ is not None else None
+                    self.hi = float(hi_) if hi_ is not None else None
                     self._save()
                     self._changed()
             Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(apply)
@@ -2144,7 +2154,7 @@ class WeatherService:
     def _save(self):
         Foundation.NSUserDefaults.standardUserDefaults().setObject_forKey_(
             {"temp": self.temp, "code": self.code, "city": self.city or "", "day": bool(self.is_day),
-             "lat": self.lat, "lon": self.lon}, WEATHER_KEY)
+             "lat": self.lat, "lon": self.lon, "lo": self.lo if self.lo is not None else 0.0, "hi": self.hi if self.hi is not None else 0.0}, WEATHER_KEY)
 
     @objc.python_method
     def _changed(self):
@@ -2157,7 +2167,7 @@ class WeatherService:
         if self.temp is None:
             return None
         pair = self.SYMBOLS.get(int(self.code or 0), ("cloud", "cloud"))
-        return ("%d\u00b0" % round(self.temp), pair[0] if self.is_day else pair[1], self.city or "")
+        return ("%d\u00b0" % round(self.temp), pair[0] if self.is_day else pair[1], self.city or "", self.temp, self.lo, self.hi)
 
 
 class LockView(AppKit.NSView):
@@ -2169,12 +2179,16 @@ class LockView(AppKit.NSView):
             self.line1 = "Nothing planned"
             self.line2 = ""
             self.weather = None
+            self.event = None          # (title, start, end) of the next event
+            self.phase = 0.0           # 0..1 loop of the charging shimmer
         return self
 
     def isOpaque(self):
         return False
 
     def drawRect_(self, rect):
+        """Ring gauges: battery (icon inside, percent below), weather (temperature inside, low and high below)."""
+        import math
         b = self.bounds()
         W, H = b.size.width, b.size.height
         white = AppKit.NSColor.whiteColor()
@@ -2183,95 +2197,124 @@ class LockView(AppKit.NSView):
         sh.setShadowBlurRadius_(5.0)
         sh.setShadowOffset_(Foundation.NSMakeSize(0, -1))
         sh.set()
-        green = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.32, 0.85, 0.40, 1.0)
-        font = AppKit.NSFont.systemFontOfSize_weight_(17.0, 0.55)
-        pct, col = None, white
-        if self.batt:
-            pct, plugged = self.batt
-            col = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(1.0, 0.34, 0.30, 1.0) if (pct <= 20 and not plugged) else white
-        pctxt = ("%d%%" % pct) if pct is not None else "--"
-        fa = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: white}
-        pw = Foundation.NSString.stringWithString_(pctxt).sizeWithAttributes_(fa).width + 2
-        LAP, CAL, G = 30.0, 21.0, 9.0                 # laptop glyph, calendar glyph, gap
-        has_ev = self.line2 != "-"
-        used = LAP + 6 + pw + (G + 6 + G + CAL + 7 if has_ev else 0)
-        wx_ = 0.0
-        if self.weather and not has_ev:
-            wtemp, wsym, wcity = self.weather
-            wtw = Foundation.NSString.stringWithString_(wtemp).sizeWithAttributes_(fa).width + 2
-            wcw = (Foundation.NSString.stringWithString_(wcity).sizeWithAttributes_(fa).width + 2) if wcity else 0.0
-            wx_ = 16.0 + 28.0 + 4.0 + wtw + ((8.0 + wcw) if wcity else 0.0)
-            used += wx_
-        lpara = AppKit.NSMutableParagraphStyle.alloc().init()
-        lpara.setLineBreakMode_(AppKit.NSLineBreakByTruncatingTail)
-        lpara.setAlignment_(AppKit.NSTextAlignmentLeft)
-        tat = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: white,
-               AppKit.NSParagraphStyleAttributeName: lpara}
-        ts = Foundation.NSString.stringWithString_(self.line1)
-        maxw = W - 24 - used
-        bb = ts.sizeWithAttributes_({AppKit.NSFontAttributeName: font})
-        tw, th = min(maxw, bb.width + 4), bb.height          # always one line: cut with an ellipsis if too long
-        total = used + (tw if has_ev else 0)
-        x = (W - total) / 2
-        cy = H - 8 - 22                               # row centre; everything sits on this line
-        # laptop glyph, tinted by battery state
+        red = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(1.0, 0.34, 0.30, 1.0)
+        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.188, 0.820, 0.345, 1.0)     # #30D158
+        D, LW = 46.0, 4.5                                  # ring diameter and stroke
+        cy = H - 5.0 - D / 2                               # ring centre
+        pct, plugged = self.batt if self.batt else (None, False)
+        w = self.weather
+        gap = 44.0
+        n = 2 if w else 1
+        x0 = (W - (n * D + (n - 1) * gap)) / 2
+        ink = lambda a_: AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, a_)
+
+        def ring(cx, frac, color, shimmer=False):
+            r = D / 2 - LW / 2
+            track = AppKit.NSBezierPath.bezierPath()
+            track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_(Foundation.NSMakePoint(cx, cy), r, 0, 360)
+            track.setLineWidth_(LW)
+            (color.colorWithAlphaComponent_(0.28) if color is not white else ink(0.25)).setStroke()
+            track.stroke()
+            frac = max(0.0, min(1.0, frac))
+            if frac > 0.004:
+                arc = AppKit.NSBezierPath.bezierPath()
+                arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                    Foundation.NSMakePoint(cx, cy), r, 90, 90 - 360 * frac, True)
+                arc.setLineWidth_(LW)
+                arc.setLineCapStyle_(AppKit.NSLineCapStyleRound)
+                color.setStroke()
+                arc.stroke()
+                if shimmer:
+                    # a bright patch travelling along the filled part of the ring while charging
+                    total = 360.0 * frac
+                    head = self.phase * (total + 80.0) - 40.0
+                    for k in range(16):
+                        a0 = head - 40.0 + k * 5.0
+                        bump = math.sin(math.pi * k / 15.0)
+                        a1 = min(total, a0 + 5.4)
+                        a0 = max(0.0, a0)
+                        if a1 <= a0 or bump <= 0.05:
+                            continue
+                        seg = AppKit.NSBezierPath.bezierPath()
+                        seg.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                            Foundation.NSMakePoint(cx, cy), r, 90 - a0, 90 - a1, True)
+                        seg.setLineWidth_(LW)
+                        AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.45 * bump).setStroke()
+                        seg.stroke()
+
+        def text(t, size, weight, color, cx, y):
+            at = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(size, weight),
+                  AppKit.NSForegroundColorAttributeName: color}
+            sz = Foundation.NSString.stringWithString_(t).sizeWithAttributes_(at)
+            Foundation.NSString.stringWithString_(t).drawAtPoint_withAttributes_(
+                Foundation.NSMakePoint(cx - sz.width / 2, y - sz.height / 2), at)
+
+        # battery
+        cx = x0 + D / 2
+        low = pct is not None and pct <= 20 and not plugged
+        ring(cx, (pct or 0) / 100.0, red if low else green, shimmer=bool(plugged))
         try:
-            img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("laptopcomputer", None)
-            cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(23.0, AppKit.NSFontWeightLight)
-            cfg = cfg.configurationByApplyingConfiguration_(AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(col))
+            img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("bolt.fill" if plugged else "laptopcomputer", None)
+            cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(19.0 if plugged else 20.0, AppKit.NSFontWeightRegular)
+            cfg = cfg.configurationByApplyingConfiguration_(
+                AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(red if low else white))
             img = img.imageWithSymbolConfiguration_(cfg)
             sz = img.size()
-            img.drawInRect_(Foundation.NSMakeRect(x + (LAP - sz.width) / 2, cy - sz.height / 2, sz.width, sz.height))
+            img.drawInRect_(Foundation.NSMakeRect(cx - sz.width / 2, cy - sz.height / 2, sz.width, sz.height))
         except Exception:
             pass
-        x += LAP + 6
-        Foundation.NSString.stringWithString_(pctxt).drawAtPoint_withAttributes_(
-            Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 - font.descender() * 0 - 1), fa)
-        x += pw
-        if not has_ev:
-            if self.weather:
-                x += 16.0
-                try:
-                    wi = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(wsym, None)
-                    wc = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(20.0, AppKit.NSFontWeightLight)
-                    wc = wc.configurationByApplyingConfiguration_(AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(white))
-                    wi = wi.imageWithSymbolConfiguration_(wc)
-                    wsz = wi.size()
-                    wi.drawInRect_(Foundation.NSMakeRect(x + (28.0 - wsz.width) / 2, cy - wsz.height / 2 + 3.0, wsz.width, wsz.height))
-                except Exception:
-                    pass
-                x += 28.0 + 4.0
-                Foundation.NSString.stringWithString_(wtemp).drawAtPoint_withAttributes_(
-                    Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 + 1), fa)
-                x += wtw
-                if wcity:
-                    x += 8.0
-                    Foundation.NSString.stringWithString_(wcity).drawAtPoint_withAttributes_(
-                        Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 + 1), fa)
-            return
-        x += G
-        da = {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.7)}
-        Foundation.NSString.stringWithString_("\u2022").drawAtPoint_withAttributes_(
-            Foundation.NSMakePoint(x, cy - font.boundingRectForFont().size.height / 2 - 1), da)
-        x += 6 + G
-        # calendar glyph drawn by hand: page, header bar, day dots, corner badge
-        ix, iy, iw, ih = x, cy - 10.0, 21.0, 20.0
-        red = AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(1.0, 0.27, 0.23, 1.0)
-        white.setStroke(); white.setFill()
-        page = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(ix + 0.8, iy + 0.8, iw - 1.6, ih - 1.6), 4.0, 4.0)
-        page.setLineWidth_(1.7)
-        page.stroke()
-        bar = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(ix + 0.8, iy + ih - 6.2, iw - 1.6, 5.4), 2.7, 2.7)
-        bar.fill()
-        for r_ in range(2):
-            for c_ in range(4):
-                AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(ix + 3.4 + c_ * 3.8, iy + 3.2 + r_ * 3.6, 2.1, 2.1))
-        AppKit.NSBezierPath.bezierPathWithOvalInRect_(Foundation.NSMakeRect(ix + iw - 5.0, iy + ih - 4.5, 6.5, 6.5)).fill()
-        x += CAL + 7
-        ts.drawWithRect_options_attributes_(Foundation.NSMakeRect(x, cy - th / 2 - 1, tw, th + 2),
-            AppKit.NSStringDrawingUsesLineFragmentOrigin | AppKit.NSStringDrawingTruncatesLastVisibleLine, tat)
+        text(("%d%%" % pct) if pct is not None else "--", 14.0, 0.5, red if low else ink(0.92), cx, cy - D / 2 - 11.0)
+        # weather
+        if w:
+            wtemp, _wsym, _wcity, cur, lo, hi = w
+            cx = x0 + (n - 1) * (D + gap) + D / 2
+            span_ = (hi - lo) if (lo is not None and hi is not None and hi - lo > 0.5) else None
+            # gauge arc (270 degrees, open at the bottom): cyan when cool through green to orange when warm, a white knob at now
+            r_ = D / 2 - LW / 2
+            def tcol(t):
+                stops = [(0.392, 0.824, 1.0), (0.188, 0.820, 0.345), (1.0, 0.624, 0.039)]     # #64D2FF, #30D158, #FF9F0A
+                t = max(0.0, min(1.0, t)) * 2
+                i = min(1, int(t)); f = t - i
+                a_, b_ = stops[i], stops[i + 1]
+                return AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(
+                    a_[0] + (b_[0] - a_[0]) * f, a_[1] + (b_[1] - a_[1]) * f, a_[2] + (b_[2] - a_[2]) * f, 1.0)
+            tr = AppKit.NSBezierPath.bezierPath()
+            tr.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                Foundation.NSMakePoint(cx, cy), r_, 225, -45, True)
+            tr.setLineWidth_(LW); tr.setLineCapStyle_(AppKit.NSLineCapStyleRound)
+            ink(0.22).setStroke(); tr.stroke()
+            steps = 54
+            for k in range(steps):
+                a0 = 225 - 270.0 * k / steps
+                a1 = 225 - 270.0 * (k + 1) / steps - 0.6
+                sg = AppKit.NSBezierPath.bezierPath()
+                sg.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                    Foundation.NSMakePoint(cx, cy), r_, a0, a1, True)
+                sg.setLineWidth_(LW)
+                if k == 0 or k == steps - 1:
+                    sg.setLineCapStyle_(AppKit.NSLineCapStyleRound)
+                tcol((k + 0.5) / steps).setStroke(); sg.stroke()
+            fr = ((cur - lo) / span_) if span_ else 0.5
+            ang = math.radians(225 - 270.0 * max(0.0, min(1.0, fr)))
+            kx, ky = cx + r_ * math.cos(ang), cy + r_ * math.sin(ang)
+            white.setFill()
+            AppKit.NSBezierPath.bezierPathWithOvalInRect_(Foundation.NSMakeRect(kx - 4.2, ky - 4.2, 8.4, 8.4)).fill()
+            text(wtemp, 17.0, 0.55, white, cx, cy)
+            if span_:
+                text("%d\u00b0" % round(lo), 12.5, 0.4, ink(0.75), cx - D / 2 + 5.0, cy - D / 2 - 11.0)
+                text("%d\u00b0" % round(hi), 12.5, 0.4, ink(0.75), cx + D / 2 - 5.0, cy - D / 2 - 11.0)
+
+
+def card_texts(title, st, en, now):
+    """Title and the time line shown on the event card."""
+    def span(secs):
+        m = max(1, int(secs / 60))
+        return ("%dh %dm" % (m // 60, m % 60)) if m >= 60 and m % 60 else ("%dh" % (m // 60) if m >= 60 else "%dm" % m)
+    rng = "%s \u2013 %s" % (st.strftime("%-I:%M %p"), en.strftime("%-I:%M %p"))
+    if st.date() != now.date():
+        rng = ("Tomorrow" if st.date() == now.date() + datetime.timedelta(days=1) else st.strftime("%a %-d %b")) + " \u2022 " + rng
+    left = ("%s left" % span((en - now).total_seconds())) if st <= now else ("in " + span((st - now).total_seconds()))
+    return title, rng + " \u2022 " + left
 
 
 class LockCard(AppKit.NSView):
@@ -2295,12 +2338,25 @@ class LockCard(AppKit.NSView):
         W, H = b.size.width, b.size.height
         white = AppKit.NSColor.whiteColor()
         soft = AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.65)
-        if not self.glass:
-            edge = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                Foundation.NSMakeRect(0.5, 0.5, W - 1, H - 1), 26, 26)
-            edge.setLineWidth_(1.0)
-            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.20).setStroke()
-            edge.stroke()
+        R = 16.0
+        # smoky dark glass, the recipe of the Battery Bricks "Glass 4x2" widget: near-black pane, a white sheen fading down,
+        # a soft highlight top left, and a thin rim that is bright where light hits
+        def C(r, g, b_, a_):
+            return AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(r / 255.0, g / 255.0, b_ / 255.0, a_)
+        shape = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(0, 0, W, H), R, R)
+        u = min(W, H * 1.2)
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        C(12, 12, 12, 0.45).setFill()          # neutral black, lighter so the wallpaper shows through
+        AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(0, 0, W, H))
+        AppKit.NSGradient.alloc().initWithColors_atLocations_colorSpace_(
+            [C(255, 255, 255, 0.075), C(255, 255, 255, 0.02), C(255, 255, 255, 0.04)], [0.0, 0.55, 1.0],
+            AppKit.NSColorSpace.genericRGBColorSpace()).drawInRect_angle_(Foundation.NSMakeRect(0, 0, W, H), -90.0)
+        hl = Foundation.NSMakePoint(W * 0.3, H * 1.08)
+        AppKit.NSGradient.alloc().initWithStartingColor_endingColor_(C(255, 255, 255, 0.16), C(255, 255, 255, 0.0)
+            ).drawFromCenter_radius_toCenter_radius_options_(hl, 0.0, hl, u * 0.45, 0)
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+        # no rim lighting: the border is just the card colour
         def span(secs):
             m = max(1, int(secs / 60))
             return ("%dh %dm" % (m // 60, m % 60)) if m >= 60 and m % 60 else ("%dh" % (m // 60) if m >= 60 else "%dm" % m)
@@ -2313,12 +2369,14 @@ class LockCard(AppKit.NSView):
                 AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(22.0, top + 6.0, W - 44.0, 1.0))
             tx, ts_ = 18.0, 54.0
             ty = top - 10.0 - ts_
-            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.16).setFill()
-            AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                Foundation.NSMakeRect(tx, ty, ts_, ts_), 15, 15).fill()
-            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.22).setStroke()
+            tilepath = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                Foundation.NSMakeRect(tx, ty, ts_, ts_), 13, 13)
+            AppKit.NSGradient.alloc().initWithStartingColor_endingColor_(
+                AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.16), AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.06)
+            ).drawInBezierPath_angle_(tilepath, -90.0)
+            AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.14).setStroke()
             rim = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                Foundation.NSMakeRect(tx + 0.5, ty + 0.5, ts_ - 1, ts_ - 1), 14.5, 14.5)
+                Foundation.NSMakeRect(tx + 0.5, ty + 0.5, ts_ - 1, ts_ - 1), 12.5, 12.5)
             rim.setLineWidth_(1.0)
             rim.stroke()
             ea = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_(30.0)}
@@ -2333,11 +2391,7 @@ class LockCard(AppKit.NSView):
                     {AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: color,
                      AppKit.NSParagraphStyleAttributeName: para})
             line(title, AppKit.NSFont.systemFontOfSize_weight_(15.5, 0.6), white, ty + ts_ - 24.0, 21)
-            rng = "%s \u2013 %s" % (st.strftime("%-I:%M %p"), en.strftime("%-I:%M %p"))
-            if st.date() != now.date():
-                rng = ("Tomorrow" if st.date() == now.date() + datetime.timedelta(days=1) else st.strftime("%a %-d %b")) + " \u2022 " + rng
-            left = ("%s left" % span((en - now).total_seconds())) if st <= now else ("in " + span((st - now).total_seconds()))
-            line(rng + " \u2022 " + left, AppKit.NSFont.systemFontOfSize_weight_(12.5, 0.4), soft, ty + 8.0, 17)
+            line(card_texts(title, st, en, now)[1], AppKit.NSFont.systemFontOfSize_weight_(12.5, 0.4), soft, ty + 8.0, 17)
 
 
 class Ticker2(AppKit.NSObject):
@@ -2362,7 +2416,7 @@ class LockWidget:
     window are thrown away and rebuilt on every lock, unlock, screensaver and wake event, and a
     watchdog rebuilds them if the window ever goes missing while locked, so coming back from the
     screensaver to the lock screen always brings the widget back."""
-    SIZE = (440.0, 70.0)
+    SIZE = (440.0, 80.0)
     CARD = (430.0, 98.0)
     CARD_TOP = 0.60            # top edge of the event card, as a fraction of the screen height
     TOP_FRAC = 0.257          # distance of the widget's top edge from the top of the screen, as a fraction of its height
@@ -2399,6 +2453,15 @@ class LockWidget:
         self._cache = []
         self._weather = WeatherService(on_update=lambda: self._refresh() if self._view else None, log=self._log)
         Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(5.0, True, lambda _t: self._snap())
+        self._anim_t = 0.0
+        def _anim(_t):
+            v = self._view
+            if v is not None and v.batt and v.batt[1]:       # only animates while plugged in and the widget is up
+                self._anim_t += 1 / 15.0
+                v.phase = (self._anim_t / 2.6) % 1.0
+                v.setNeedsDisplayInRect_(Foundation.NSMakeRect(0, 0, v.bounds().size.width, v.bounds().size.height))
+        t_ = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(1 / 15.0, True, _anim)
+        Foundation.NSRunLoop.currentRunLoop().addTimer_forMode_(t_, Foundation.NSRunLoopCommonModes)
 
     @objc.python_method
     def _top_frac(self):
@@ -2480,13 +2543,15 @@ class LockWidget:
         self._view.batt = read_battery()
         self._next_event_lines()
         self._view.weather = self._weather.snapshot()
+        self._view.event = ((self._bests[0][2].get("title") or "Event", self._bests[0][0], self._bests[0][1]) if self._bests else None)
         self._view.line1, self._view.line2 = "", "-"          # the line carries the battery only
         self._view.setNeedsDisplay_(True)
         if self._cardview is not None:
             now = datetime.datetime.now()
             rows = [(c[2].get("title") or "Event", c[0], c[1], now) for c in self._bests]
             self._cardview.info = rows or None
-            self._fx.setHidden_(not rows)
+            if self._fx is not None:
+                self._fx.setHidden_(not rows)
             self._cardview.setNeedsDisplay_(True)
 
     # ---- window and space
@@ -2620,9 +2685,15 @@ class LockWidget:
         # the event card: blurred glass with the card drawn on top, in the same space
         self._next_event_lines()
         self._built_rows = len(self._bests)
-        cw = self.CARD[0]
+        cw = 300.0
+        if self._bests:
+            st_, en_, e_ = self._bests[0]
+            t_, sub_ = card_texts(e_.get("title") or "Event", st_, en_, datetime.datetime.now())
+            tw_ = max(Foundation.NSString.stringWithString_(t_).sizeWithAttributes_({AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(15.5, 0.6)}).width,
+                      Foundation.NSString.stringWithString_(sub_).sizeWithAttributes_({AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(12.5, 0.4)}).width)
+            cw = max(300.0, min(self.CARD[0], 18 + 54 + 14 + tw_ + 30))
         ch = 24.0 + max(1, len(self._bests)) * LockCard.ROW
-        card_top = f.size.height * self._top_frac() + 60.0          # directly under the battery line
+        card_top = f.size.height * self._top_frac() + 90.0          # directly under the battery line
         cpanel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_screen_(
             Foundation.NSMakeRect(f.origin.x + (f.size.width - cw) / 2, f.origin.y + f.size.height - card_top - ch, cw, ch),
             AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False, sc)
@@ -2635,27 +2706,15 @@ class LockWidget:
         cpanel.setCollectionBehavior_(panel.collectionBehavior())
         box = AppKit.NSView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
         cv = LockCard.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
-        try:
-            fx = AppKit.NSGlassEffectView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))   # liquid glass
-            fx.setCornerRadius_(30.0)
-            try:
-                fx.setStyle_(1)                                # clear liquid glass
-            except Exception:
-                pass
-            fx.setTintColor_(AppKit.NSColor.colorWithCalibratedWhite_alpha_(1.0, 0.06))
-            fx.setContentView_(cv)
-            box.addSubview_(fx)
-            cv.glass = True
-        except Exception:
-            fx = AppKit.NSVisualEffectView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
-            fx.setMaterial_(13)
-            fx.setBlendingMode_(0)
-            fx.setState_(1)
-            fx.setWantsLayer_(True)
-            fx.layer().setCornerRadius_(26.0)
-            fx.layer().setMasksToBounds_(True)
-            box.addSubview_(fx)
-            box.addSubview_(cv)
+        fx = AppKit.NSVisualEffectView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, cw, ch))
+        fx.setMaterial_(13)
+        fx.setBlendingMode_(0)
+        fx.setState_(1)
+        fx.setWantsLayer_(True)
+        fx.layer().setCornerRadius_(16.0)
+        fx.layer().setMasksToBounds_(True)
+        box.addSubview_(fx)
+        box.addSubview_(cv)
         cpanel.setContentView_(box)
         if fade:
             cpanel.setAlphaValue_(0.0)
