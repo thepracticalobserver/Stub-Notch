@@ -585,8 +585,7 @@ body {
   overflow-x: hidden;
   padding-bottom: 8px;
 }
-.events-pane::-webkit-scrollbar { width: 4px; }
-.events-pane::-webkit-scrollbar-thumb { background: var(--outline); border-radius: 2px; }
+.events-pane::-webkit-scrollbar { display: none; }
 
 .events-day-lbl {
   padding: 4px 14px 4px;
@@ -714,14 +713,24 @@ html.dark .tk.inv .tk-stub::after {
 
 /* ── wide notch layout: date + week strip on the left, tickets on the right ── */
 .left { display: contents; }
-html.wide, html.wide body { width: 602px; }
-html.wide body { flex-direction: row; padding: 0 6px 10px 14px; gap: 18px; }
-html.wide .left { display: flex; flex-direction: column; width: 244px; flex-shrink: 0; }
+html.wide, html.wide body { width: 462px; }
+html.wide body { flex-direction: row; padding: 0 4px 8px 12px; gap: 12px; }
+html.wide .left { display: flex; flex-direction: column; width: 214px; flex-shrink: 0; }
 html.wide .hdr { margin: 0 0 8px; padding: 6px 0 5px; }
-html.wide .hdr-greeting { font-size: 17px; }
+html.wide .hdr-greeting { font-size: 15px; letter-spacing: -0.6px; }
+html.wide .hdr { margin-bottom: 6px; }
+html.wide .left { position: relative; }
+html.wide .cal-head { position: absolute; top: 7px; right: 0; margin: 0; gap: 4px; }
+html.wide .cal-month-lbl { display: none; }
+html.wide .cal-nav { width: 18px; height: 18px; font-size: 12px; }
+html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px; }
+html.wide .sd-dots { margin-top: 5px; }
+html.wide .tk-body { padding: 7px 10px; }
+html.wide .tk-stub { padding: 7px 0; }
+html.wide .tk { --stub: 42px; margin-bottom: 6px; }
 html.wide .cal-wrap { margin: 0; }
 html.wide .cal-head { margin: 0 0 4px; }
-html.wide .events-pane { padding: 0 6px 0 0; }
+html.wide .events-pane { padding: 0 6px 0 0; min-width: 0; }
 html.wide .row { margin-right: 0; }
 html.wide .events-day-lbl, html.wide .sec { padding-left: 2px; }
 
@@ -1059,9 +1068,9 @@ PREFS_H   = 430
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
-if NOTCH_MODE:    # Atoll's open notch is wide and short: 640 x 200 including the notch band
-    POPOVER_W = 640 - 2 * 19
-    MAX_POP_H = 200 - 34
+if NOTCH_MODE:    # Atoll's open notch is wide and short: 500 x 170 including the notch band
+    POPOVER_W = 500 - 2 * 19
+    MAX_POP_H = 170 - 34
 
 # Fixed-height sections (px)
 _HDR_H  = 61   # padding + greeting + meta
@@ -1287,7 +1296,7 @@ class NotchBox(AppKit.NSView):
 
 
 def read_battery():
-    """(percent, charging) from pmset, or None on a Mac without a battery."""
+    """(percent, plugged in) from pmset, or None on a Mac without a battery."""
     try:
         import subprocess
         out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3).stdout
@@ -1295,7 +1304,8 @@ def read_battery():
         if not m or "InternalBattery" not in out:
             return None
         state = m.group(2).strip().lower()
-        return int(m.group(1)), (state.startswith("charging") or state.startswith("finishing") or state.startswith("charged"))
+        plugged = "ac power" in out.lower() or state.startswith(("charging", "finishing", "charged"))
+        return int(m.group(1)), plugged   # plugged in: charging, topped up, or held at a limit
     except Exception:
         return None
 
@@ -1321,8 +1331,8 @@ class BatteryView(AppKit.NSView):
         pct, charging = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
-        pw, ph = 40.0, 18.0
-        cap_w = 2.5
+        pw, ph = 26.0, 12.0
+        cap_w = 1.8
         px = W - pw - cap_w - 3.0
         py = (H - ph) / 2
         P = Foundation.NSMakePoint
@@ -1330,7 +1340,7 @@ class BatteryView(AppKit.NSView):
         elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.32, 0.28, 1.0); ink = AppKit.NSColor.blackColor()
         else:           col = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0);                          ink = AppKit.NSColor.blackColor()
         # dark track, then the level on top of it
-        track = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 5.5, 5.5)
+        track = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 3.8, 3.8)
         AppKit.NSColor.colorWithWhite_alpha_(0.25, 1.0).setFill()
         track.fill()
         AppKit.NSGraphicsContext.saveGraphicsState()
@@ -1340,26 +1350,34 @@ class BatteryView(AppKit.NSView):
         AppKit.NSGraphicsContext.restoreGraphicsState()
         # cap
         cap = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px + pw + 1.0, py + ph / 2 - 3.0, cap_w, 6.0), 1.2, 1.2)
+            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 2.0, cap_w, 4.0), 0.9, 0.9)
         AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setFill()
         cap.fill()
-        # percent, with a small bolt when charging
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(11.5, 0.62),
-                 AppKit.NSForegroundColorAttributeName: ink}
+        # percent, with a small bolt when charging: dark where the level fills the pill, white on the dark track
+        attrs_for = lambda c: {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(8.5, 0.62),
+                               AppKit.NSForegroundColorAttributeName: c}
         txt = AppKit.NSString.stringWithString_(str(pct))
-        size = txt.sizeWithAttributes_(attrs)
-        bolt_w = 7.0 if charging else 0.0
+        size = txt.sizeWithAttributes_(attrs_for(AppKit.NSColor.blackColor()))
+        bolt_w = 5.0 if charging else 0.0
         tx = px + (pw - size.width - bolt_w) / 2
-        txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs)
-        if charging:
-            cx, cy = tx + size.width + 4.5, py + ph / 2
-            bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.4, cy + 4.6)); bolt.lineToPoint_(P(cx - 2.6, cy - 0.3))
-            bolt.lineToPoint_(P(cx - 0.3, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 4.6))
-            bolt.lineToPoint_(P(cx + 2.6, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.3))
-            bolt.closePath()
-            ink.setFill()
-            bolt.fill()
+        def label(c):
+            txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs_for(c))
+            if charging:
+                cx, cy = tx + size.width + 3.2, py + ph / 2
+                bolt = AppKit.NSBezierPath.bezierPath()
+                bolt.moveToPoint_(P(cx + 0.9, cy + 3.2)); bolt.lineToPoint_(P(cx - 1.8, cy - 0.2))
+                bolt.lineToPoint_(P(cx - 0.2, cy - 0.2)); bolt.lineToPoint_(P(cx - 0.9, cy - 3.2))
+                bolt.lineToPoint_(P(cx + 1.8, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.2, cy + 0.2))
+                bolt.closePath()
+                c.setFill()
+                bolt.fill()
+        fx = px + max(6.0, pw * min(100, pct) / 100.0)
+        for c, clip in ((AppKit.NSColor.blackColor(), Foundation.NSMakeRect(px, py, fx - px, ph)),
+                        (AppKit.NSColor.whiteColor(), Foundation.NSMakeRect(fx, py, px + pw - fx, ph))):
+            AppKit.NSGraphicsContext.saveGraphicsState()
+            AppKit.NSBezierPath.clipRect_(clip)
+            label(c)
+            AppKit.NSGraphicsContext.restoreGraphicsState()
 
 
 class Hotspot(AppKit.NSView):
@@ -1449,7 +1467,7 @@ class NotchHost:
         vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 4)
         vc.view().setAutoresizingMask_(1 | 4 | 8)        # keep the top and the centre while the panel grows
         self._box.addSubview_(vc.view())
-        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 110, 34))
+        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 64, 34))
         self._battery.setAutoresizingMask_(1 | 8)         # stays at the top right
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
@@ -1514,7 +1532,7 @@ class NotchHost:
         # lay the content out at full size first, then shrink the window to the notch; the content keeps its top and centre
         self._panel.setFrame_display_(end, True)
         self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(NOTCH_TOP_R, 0))
-        self._battery.setFrame_(Foundation.NSMakeRect(pw - NOTCH_TOP_R - 110.0, ph - h, 110.0, h))
+        self._battery.setFrame_(Foundation.NSMakeRect(pw - NOTCH_TOP_R - 64.0, ph - h, 64.0, h))
         self.refresh_battery()
         self._vc.view().setAlphaValue_(0.0)
         self._battery.setAlphaValue_(0.0)
@@ -1592,6 +1610,10 @@ class HuddleDelegate(AppKit.NSObject):
                 self._store = store
         store.requestFullAccessToEventsWithCompletion_(handler)
 
+        def warm(t):
+            if self._store and not self._events:
+                self._events = fetch_month_events(self._store)
+        AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(2.5, False, warm)
         AppKit.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
             30.0, self, objc.selector(self.timerFired_, signature=b'v@:@'), None, True)
 
@@ -1697,8 +1719,14 @@ class HuddleDelegate(AppKit.NSObject):
         if self._pop.isShown():
             self._pop.performClose_(sender)
         else:
-            self._events = fetch_month_events(self._store) if self._store else []
-            self.showEvents()
+            if NOTCH_MODE:
+                if not self._events and self._store:
+                    self._events = fetch_month_events(self._store)
+                self.showEvents()          # cached events (refreshed every 30 s): keeps the main thread free for the animation
+                self._refresh_after_open()
+            else:
+                self._events = fetch_month_events(self._store) if self._store else []
+                self.showEvents()
             btn = self._si.button()
             self._pop.showRelativeToRect_ofView_preferredEdge_(
                 btn.bounds(), btn, 1)
@@ -1721,6 +1749,17 @@ class HuddleDelegate(AppKit.NSObject):
         event = AppKit.NSApp.currentEvent()
         AppKit.NSMenu.popUpContextMenu_withEvent_forView_(
             menu, event, self._si.button())
+
+    @objc.python_method
+    def _refresh_after_open(self):
+        def later():
+            if not self._store or not self._pop.isShown():
+                return
+            fresh = fetch_month_events(self._store)
+            if fresh != self._events:
+                self._events = fresh
+                self.showEvents()
+        AppKit.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(1.0, False, lambda t: later())
 
     def menuPrefs_(self, sender):
         self.showPrefsPanel()
