@@ -1727,21 +1727,20 @@ class ChargeView(AppKit.NSView):
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
         grad.drawInRect_angle_(R(sx, by, 10.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        # bolt: full height, steady white with a thin dark edge so it reads over the green and the shine
+        # bolt: big and bold, a dark body with a bright outline, spanning the battery's height
         mx, my = bx + bw / 2, by + bh / 2
-        sc = 1.0
-        pts = [(1.9, 5.0), (-3.2, -0.5), (-0.6, -0.5), (-1.9, -5.0), (3.2, 0.5), (0.6, 0.5)]
+        pts = [(2.7, 5.9), (-3.9, -0.7), (-0.8, -0.7), (-2.7, -5.9), (3.9, 0.7), (0.8, 0.7)]
         bolt = AppKit.NSBezierPath.bezierPath()
         for n, (dx, dy) in enumerate(pts):
-            pt = P(mx + dx * sc, my + dy * sc)
+            pt = P(mx + dx, my + dy)
             bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
         bolt.closePath()
         bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
-        bolt.setLineWidth_(1.1)
-        AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.05, 0.30, 0.10, 0.55 * a).setStroke()
-        bolt.stroke()
-        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
+        bolt.setLineWidth_(1.3)
+        AppKit.NSColor.colorWithWhite_alpha_(0.06, a).setFill()
         bolt.fill()
+        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
+        bolt.stroke()
         # percent on the right
         txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
         attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
