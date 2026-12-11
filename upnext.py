@@ -1727,22 +1727,22 @@ class ChargeView(AppKit.NSView):
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
         grad.drawInRect_angle_(R(sx, by, 8.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        # bolt: big, bold and solid white, spanning the battery's height
+        # bolt: traced from the system charging icon. Bigger than the battery, so it breaks through the outline,
+        # with a gap cut around it (the pill is black, so a black border does the cutting).
         mx, my = bx + bw / 2, by + bh / 2
-        pts = [(2.7, 5.9), (-3.9, -0.7), (-0.8, -0.7), (-2.7, -5.9), (3.9, 0.7), (0.8, 0.7)]
+        pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
         bolt = AppKit.NSBezierPath.bezierPath()
         for n, (dx, dy) in enumerate(pts):
             pt = P(mx + dx, my + dy)
             bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
         bolt.closePath()
         bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
-        bolt.setLineWidth_(1.3)
-        bolt.setLineWidth_(2.4)
-        AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.05, 0.35, 0.12, 0.45 * a).setStroke()
+        bolt.setLineWidth_(3.6)
+        AppKit.NSColor.colorWithWhite_alpha_(0.0, a).setStroke()
         bolt.stroke()
-        bolt.setLineWidth_(1.3)
         AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
         bolt.fill()
+        bolt.setLineWidth_(0.9)
         AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
         bolt.stroke()
         # percent on the right
