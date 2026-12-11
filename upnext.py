@@ -837,7 +837,7 @@ html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
 html.wide .events-pane { position: relative; }
-html.wide .empty-msg { position: absolute; inset: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
+html.wide .empty-msg { position: absolute; inset: 0; padding: 44px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
 html.wide .empty-ic { display: none; }
 html.wide .empty-msg .std { display: none; }
 html.wide .empty-msg .nx { font: 500 10.5px var(--mono); color: var(--sub); max-width: 196px; text-align: center; line-height: 1.35; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
