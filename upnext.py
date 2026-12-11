@@ -1677,6 +1677,7 @@ class ChargeView(AppKit.NSView):
     phase = 0.0      # 0..1 loop of the charging shine
     pct = 0
     nw = 185.0
+    low = False      # low-battery alert: red battery, no bolt, no shine
     nh = 33.5        # height of the notch itself; the view is a little taller so the black reaches past the screen's top edge
 
     def drawRect_(self, rect):
@@ -1705,7 +1706,8 @@ class ChargeView(AppKit.NSView):
         bw, bh = 28.0 * SC, 14.0 * SC
         cy = H - self.nh / 2
         bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
-        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a)   # vivid, flat green like the system charging icon
+        green = (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.27, 0.23, a) if self.low else
+                 AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a))   # vivid, flat green like the system charging icon
         outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5 * SC, 3.5 * SC)
         outline.setLineWidth_(1.0)
         AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setStroke()
@@ -1724,32 +1726,33 @@ class ChargeView(AppKit.NSView):
         sx = bx + inset - 10 + (fw + 20) * self.phase
         grad = AppKit.NSGradient.alloc().initWithColors_([
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0),
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.22 * a),
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, (0.0 if self.low else 0.22) * a),
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
         grad.drawInRect_angle_(R(sx, by, 8.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        # bolt: traced from the system charging icon. Bigger than the battery, so it breaks through the outline,
-        # with a gap cut around it (the pill is black, so a black border does the cutting).
-        mx, my = bx + bw / 2, by + bh / 2
-        pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
-        bolt = AppKit.NSBezierPath.bezierPath()
-        for n, (dx, dy) in enumerate(pts):
-            pt = P(mx + dx * SC, my + dy * SC)
-            bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
-        bolt.closePath()
-        bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
-        bolt.setLineWidth_(3.6 * SC)
-        AppKit.NSColor.colorWithWhite_alpha_(0.0, a).setStroke()
-        bolt.stroke()
-        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
-        bolt.fill()
-        bolt.setLineWidth_(0.9)
-        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
-        bolt.stroke()
+        if not self.low:
+            # bolt: traced from the system charging icon. Bigger than the battery, so it breaks through the outline,
+            # with a gap cut around it (the pill is black, so a black border does the cutting).
+            mx, my = bx + bw / 2, by + bh / 2
+            pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
+            bolt = AppKit.NSBezierPath.bezierPath()
+            for n, (dx, dy) in enumerate(pts):
+                pt = P(mx + dx * SC, my + dy * SC)
+                bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
+            bolt.closePath()
+            bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
+            bolt.setLineWidth_(3.6 * SC)
+            AppKit.NSColor.colorWithWhite_alpha_(0.0, a).setStroke()
+            bolt.stroke()
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
+            bolt.fill()
+            bolt.setLineWidth_(0.9)
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
+            bolt.stroke()
         # percent on the right
         txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
         attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0 * SC, 0.45),
-                 AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
+                 AppKit.NSForegroundColorAttributeName: (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, a) if self.low else AppKit.NSColor.colorWithWhite_alpha_(1.0, a))}
         size = txt.sizeWithAttributes_(attrs)
         rx = W - ear / 2
         txt.drawAtPoint_withAttributes_(P(rx - size.width / 2, cy - size.height / 2), attrs)
@@ -1781,7 +1784,7 @@ class ChargePill:
         self._view = ChargeView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, W, H))
         self._panel.setContentView_(self._view)
 
-    def show(self, pct):
+    def show(self, pct, low=False):
         sc = notch_screen()
         if sc is None or not has_notch(sc) or self._host._shown:
             return
@@ -1796,6 +1799,7 @@ class ChargePill:
         self._panel.setFrame_display_(Foundation.NSMakeRect(ox, f.origin.y + f.size.height - H, W, H), False)
         self._view.setFrame_(Foundation.NSMakeRect(0, 0, W, H))
         self._view.nw, self._view.nh, self._view.pct, self._view.k, self._view.phase = nw, nh, pct, 0.0, 0.0
+        self._view.low = low
         self._panel.orderFrontRegardless()
         import time as _t
         t0 = _t.time()
@@ -2058,6 +2062,8 @@ class NotchHost:
             self._charge.show(pct)                       # charger just connected
         elif plugged and pct >= 100 and self._last_pct < 100:
             self._charge.show(pct)                       # charge just reached full
+        elif not plugged and pct <= 20 and self._last_pct > 20:
+            self._charge.show(pct, low=True)             # on battery and just dropped to 20%
         self._plugged = plugged
         self._last_pct = pct
 
