@@ -950,15 +950,21 @@ document.addEventListener('contextmenu', function(e) {
 
 // swipe sideways with two fingers to change the day
 (function() {
-  var acc = 0, lock = false, idle = null;
+  var acc = 0, lock = false, idle = null, lastMag = 0, lastT = 0;
   window.addEventListener('wheel', function(e) {
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    var ax = Math.abs(e.deltaX), ay = Math.abs(e.deltaY);
+    if (ax < 0.5 || ax < ay * 0.7) return;          // mostly vertical: let the list scroll
     e.preventDefault();
+    var now = Date.now();
     clearTimeout(idle);
-    idle = setTimeout(function() { acc = 0; lock = false; }, 160);   // a new gesture starts after a short pause
+    idle = setTimeout(function() { acc = 0; lock = false; lastMag = 0; }, 90);
+    // a fresh push in the middle of the previous swipe's momentum counts as a new swipe
+    if (lock && ax > lastMag * 1.6 && ax > 6 && now - lastT < 90) { lock = false; acc = 0; }
+    lastMag = ax; lastT = now;
     if (lock) return;
+    if (acc * e.deltaX < 0) acc = 0;                 // changed direction
     acc += e.deltaX;
-    if (Math.abs(acc) > 40) {
+    if (Math.abs(acc) > 24) {
       var d = parseD(selectedDate); d.setDate(d.getDate() + (acc > 0 ? 1 : -1));
       lock = true; acc = 0;
       selectDateStr(fmtD(d));
