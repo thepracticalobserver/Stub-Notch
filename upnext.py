@@ -1224,7 +1224,7 @@ def generate_prefs_html(current_mode, cals=None):
 <meta charset="utf-8">
 <style>
 * {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; cursor: default; }}
-html, body {{ background: transparent; color: #f2f2f2; font: 13px -apple-system, system-ui, sans-serif; }}
+html, body {{ background: #1c1c1e; color: #f2f2f2; font: 13px -apple-system, system-ui, sans-serif; }}
 body {{ padding: 14px 14px 12px; overflow-y: auto; height: 100%; }}
 body::-webkit-scrollbar {{ display: none; }}
 .head {{ display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }}
@@ -2064,7 +2064,7 @@ class HuddleDelegate(AppKit.NSObject):
 
             pop = AppKit.NSPopover.alloc().init()
             pop.setContentViewController_(vc)
-            pop.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameVibrantDark))
+            pop.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua))
             pop.setContentSize_(Foundation.NSMakeSize(PREFS_W, PREFS_H))
             pop.setBehavior_(AppKit.NSPopoverBehaviorTransient)
             self._prefs_pop = pop
