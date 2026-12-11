@@ -746,6 +746,10 @@ html.dark .tk.inv .tk-stub::after {
 }
 .tk-dot.dk { color: #1F2A22; }
 .tk-emo { display: none; }
+@keyframes go-fwd  { from { opacity: 0; transform: translateX(18px); }  to { opacity: 1; transform: none; } }
+@keyframes go-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+.go-fwd  { animation: go-fwd  0.26s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.go-back { animation: go-back 0.26s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
 .tk-time { font-family: var(--mono); font-size: 10px; font-weight: 500; color: inherit; opacity: 0.85; }
 .tk-body { flex: 1; min-width: 0; padding: 9px 12px 9px 12px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
 .tk-title {
@@ -898,9 +902,19 @@ document.addEventListener('contextmenu', function(e) {
 });
 
 function selectDateStr(dateStr) {
+  var dir = (typeof selectedDate === 'string' && dateStr !== selectedDate) ? (dateStr > selectedDate ? 'fwd' : 'back') : '';
   selectedDate = dateStr;
   renderCalendar();
   renderEvents(dateStr);
+  if (dir) {
+    ['events-pane', 'hdr-title'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove('go-fwd', 'go-back');
+      void el.offsetWidth;
+      el.classList.add('go-' + dir);
+    });
+  }
 }
 
 var EMOJI_RULES = [["🥡", ["takeout", "take-out", "takeaway", "delivery order"]], ["🍬", ["sugar", "snack", "sweets"]], ["🌿", ["stay clean", "stay sober", "sober"]], ["🌴", ["ooo", "leave", "holiday", "vacation", "closed", "off", "pto"]], ["🎉", ["party", "celebrat", "offsite", "social", "happy hour"]], ["🎓", ["bootcamp", "training", "workshop", "webinar", "onboarding", "enablement", "kt"]], ["🚀", ["kick off", "kickoff", "launch", "release"]], ["🙋", ["office hour", "q&a", "qna", "ama"]], ["💡", ["jam", "brainstorm", "ideation", "idea"]], ["📈", ["revdrop", "pipeline", "forecast", "pricing", "sales", "sdr", "gtm", "quota", "speed to close", "revenue", "marketing"]], ["🖥️", ["demo", "presentation", "present", "deck", "dry run", "walkthrough"]], ["🎤", ["interview", "panel", "keynote", "talk", "town hall", "all hands"]], ["🔍", ["review", "audit", "retro", "health", "analysis"]], ["💬", ["standup", "huddle", "sync", "catch up", "catchup", "check-in", "check in", "chat", "touch base"]], ["🤝", ["1:1", "<>", "meet", "intro", "trumpet", "partner", "customer", "client"]], ["🍽️", ["lunch", "dinner", "breakfast", "brunch", "break"]], ["🍗", ["chicken", "turkey", "poultry"]], ["🥩", ["meat", "steak", "beef", "mutton", "lamb", "pork"]], ["🐟", ["fish", "salmon", "prawn", "shrimp", "seafood"]], ["🥚", ["egg"]], ["🥛", ["milk", "curd", "yogurt", "yoghurt", "dairy", "cheese", "butter", "paneer"]], ["🍞", ["bread", "bun", "toast", "bakery"]], ["🍎", ["fruit", "apple", "banana", "mango", "orange", "grape", "berry", "berries"]], ["🥦", ["veg", "salad", "onion", "tomato", "potato", "carrot", "spinach", "greens"]], ["🍚", ["rice", "dal", "atta", "flour", "grain", "pasta", "noodle"]], ["☕", ["coffee", "tea", "chai"]], ["🍕", ["pizza", "burger", "lunch", "dinner", "breakfast", "snack", "cook", "recipe", "restaurant"]], ["🛒", ["grocer", "supermarket", "shopping"]], ["📓", ["notebook", "notepad", "diary", "journal", "book"]], ["✏️", ["pen", "pencil", "stationer", "marker", "eraser", "highlighter"]], ["📚", ["read", "library", "textbook", "study", "homework", "exam", "class", "course"]], ["🎙️", ["record", "podcast", "mic", "voiceover"]], ["🎬", ["video", "film", "shoot", "edit", "reel", "movie"]], ["💻", ["laptop", "code", "deploy", "bug", "pull request", "commit", "website", "app"]], ["📞", ["call", "phone", "ring"]], ["✉️", ["mail", "email", "reply", "inbox", "letter"]], ["📦", ["parcel", "package", "courier", "delivery", "deliver", "pickup", "ship"]], ["💳", ["pay", "bill", "invoice", "rent", "emi", "fee", "subscription", "recharge", "refund"]], ["💰", ["bank", "tax", "salary", "budget", "transfer", "invest", "loan", "insurance"]], ["💊", ["medicine", "tablet", "pill", "pharmacy", "vitamin", "dose"]], ["🩺", ["doctor", "dentist", "clinic", "hospital", "checkup", "appointment", "therapy"]], ["🏋️", ["gym", "workout", "exercise", "run", "yoga", "walk", "swim", "cycle"]], ["🧺", ["laundry", "iron", "clothes", "wash"]], ["🧹", ["clean", "sweep", "mop", "dust", "tidy"]], ["🔧", ["fix", "repair", "service", "plumber", "electrician", "mechanic"]], ["🚗", ["car", "petrol", "fuel", "drive", "parking", "uber", "taxi", "bike"]], ["✈️", ["flight", "ticket", "passport", "visa", "airport", "trip", "travel", "hotel", "pack"]], ["🎂", ["birthday", "cake", "anniversary", "party", "gift", "wedding"]], ["🌱", ["plant", "water", "garden", "flower"]], ["🐶", ["dog", "puppy", "vet", "pet", "cat"]], ["🔑", ["key", "lock", "password", "renew"]], ["📝", ["form", "sign", "submit", "document", "file", "report", "write", "draft", "notes"]], ["📅", ["meeting", "schedule", "book a", "plan"]], ["🎁", ["surprise", "present"]]];
@@ -1127,65 +1141,68 @@ def generate_html(events, mode=None):
 
 
 def generate_prefs_html(current_mode, cals=None):
-    bc = body_class(current_mode)
-    cur_accent = load_accent_color()
-    def chk(m): return ' on' if current_mode == m else ''
-    def row(m, label):
-        return (f'<div class="mode-row" '
-                f'onclick="window.webkit.messageHandlers.action.postMessage(\'mode:{m}\')">'
-                f'<span class="mode-check{chk(m)}"></span>{label}</div>')
-    def swatch(name, color):
-        border = '3px solid var(--text)' if cur_accent == name else '3px solid transparent'
-        return (f'<span class="accent-swatch" style="background:{color};outline:{border}" '
-                f'onclick="window.webkit.messageHandlers.action.postMessage(\'accent:{name}\')"></span>')
-    swatches = (swatch('fern','#3F7D58') + swatch('blue','#007AFF') + swatch('red','#FF3B30') +
-                swatch('green','#34C759') + swatch('yellow','#FFD60A'))
-    pa = ACCENT_COLORS[cur_accent]
-    p_accent_style = '' if cur_accent == 'fern' else f'style="--accent:{pa}"'
     hidden = load_hidden_cals()
-    cal_rows = ''
+    def sw(on): return f'<span class="sw{" on" if on else ""}"><i></i></span>'
+    cal_html = ''
     last_src = None
     for cid, ctitle, ccolor, csrc in (cals or []):
         if csrc != last_src:
-            cal_rows += f'<div class="cal-src">{_esc(csrc)}</div>'
+            if last_src is not None:
+                cal_html += '</div>'
+            cal_html += f'<div class="src">{_esc(csrc)}</div><div class="card">'
             last_src = csrc
-        on = ' on' if cid not in hidden else ''
-        cal_rows += (f'<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage(\'cal:{cid}\')">'
-                     f'<span class="mode-check{on}" style="--chk:{ccolor}"></span>'
-                     f'<span class="cal-name">{_esc(ctitle)}</span></div>')
-    cal_section = ('<div class="prefs-title" style="margin-top:4px">Calendars</div>' + cal_rows) if cal_rows else ''
-    rem_chk = ' on' if load_show_reminders() else ''
-    allday_on = load_show_allday()
-    allday_chk = ' on' if allday_on else ''
-    cur_font = load_pill_font()
-    def fchk(f): return ' on' if cur_font == f else ''
-    cur_pstyle = load_pill_style()
-    def pschk(s): return ' on' if cur_pstyle == s else ''
+        cal_html += (f'<div class="row" onclick="tg(this,\'cal:{cid}\')">'
+                     f'<span class="dot" style="background:{ccolor}"></span>'
+                     f'<span class="name">{_esc(ctitle)}</span>{sw(cid not in hidden)}</div>')
+    if last_src is not None:
+        cal_html += '</div>'
+    cal_section = f'<div class="sec">Calendars</div>{cal_html}' if cal_html else ''
     return f"""<!DOCTYPE html>
-<html class="{bc}" {p_accent_style}><head>
+<html><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>{CSS}
-.accent-row {{ display:flex; align-items:center; gap:10px; padding:8px 14px; }}
-.cal-src {{ padding:4px 14px 2px; font-family:var(--mono); font-size:9px; color:var(--sub); letter-spacing:0.4px; }}
-.cal-name {{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }}
-.mode-check[style*="--chk"].on {{ border-color:var(--chk); background:var(--chk); box-shadow:inset 0 0 0 3px var(--bg); }}
-html, body {{ height:100%; }} body {{ display:block; overflow-y:auto; padding-bottom:8px; }}
-.accent-swatch {{ width:22px; height:22px; border-radius:50%; cursor:pointer;
-  outline-offset:2px; flex-shrink:0; }}
+<style>
+* {{ box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; cursor: default; }}
+html, body {{ background: transparent; color: #f2f2f2; font: 13px -apple-system, system-ui, sans-serif; }}
+body {{ padding: 14px 14px 12px; overflow-y: auto; height: 100%; }}
+body::-webkit-scrollbar {{ display: none; }}
+.head {{ display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }}
+.head b {{ font-size: 15px; font-weight: 700; letter-spacing: -0.3px; }}
+.head span {{ font: 10px ui-monospace, 'SF Mono', Menlo, monospace; color: #8e8e93; }}
+.sec {{ font: 600 10px ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: 0.8px; text-transform: uppercase; color: #8e8e93; margin: 14px 2px 6px; }}
+.src {{ font: 10px ui-monospace, 'SF Mono', Menlo, monospace; color: #6d6d72; margin: 8px 2px 4px; }}
+.card {{ background: rgba(255,255,255,0.06); border-radius: 11px; overflow: hidden; }}
+.row {{ display: flex; align-items: center; gap: 9px; padding: 9px 11px; min-height: 38px; }}
+.row + .row {{ border-top: 0.5px solid rgba(255,255,255,0.08); }}
+.row:hover {{ background: rgba(255,255,255,0.05); }}
+.dot {{ width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }}
+.name {{ flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.sw {{ width: 34px; height: 20px; border-radius: 10px; background: rgba(255,255,255,0.18); position: relative; flex-shrink: 0; transition: background 0.18s ease; }}
+.sw i {{ position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s cubic-bezier(0.3, 0.9, 0.3, 1); }}
+.sw.on {{ background: #F07A57; }}
+.sw.on i {{ transform: translateX(14px); }}
+.quit {{ margin-top: 16px; text-align: center; padding: 9px; border-radius: 11px; background: rgba(255,255,255,0.06); color: #ff6a5f; }}
+.quit:hover {{ background: rgba(255,255,255,0.1); }}
+.hint {{ margin-top: 10px; text-align: center; font: 10px ui-monospace, 'SF Mono', Menlo, monospace; color: #6d6d72; }}
 </style>
 </head><body>
+<div class="head"><b>Preferences</b><span>UpNext</span></div>
 {cal_section}
-<div class="prefs-title" style="margin-top:4px">Show</div>
-<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('reminders:toggle')">
-  <span class="mode-check{rem_chk}"></span>Reminders</div>
-<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('allday:toggle')">
-  <span class="mode-check{allday_chk}"></span>All-day events</div>
+<div class="sec">Show</div>
+<div class="card">
+  <div class="row" onclick="tg(this,'reminders:toggle')"><span class="name">Reminders</span>{sw(load_show_reminders())}</div>
+  <div class="row" onclick="tg(this,'allday:toggle')"><span class="name">All-day events</span>{sw(load_show_allday())}</div>
+</div>
+<div class="quit" onclick="post('quit')">Quit UpNext</div>
+<div class="hint">Hover the notch to open</div>
+<script>
+function post(m) {{ window.webkit.messageHandlers.action.postMessage(m); }}
+function tg(row, m) {{ row.querySelector('.sw').classList.toggle('on'); post(m); }}
+</script>
 </body></html>"""
 
 
-PREFS_W   = 200
-PREFS_H   = 330
+PREFS_W   = 260
+PREFS_H   = 380
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
@@ -1338,18 +1355,19 @@ class PrefsActionHandler(AppKit.NSObject):
             toggle_calendar(payload[4:])
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
-            self._delegate.applyAppearance_(load_appearance_mode())
-            self._delegate.refreshPrefsPanel()
+            self._delegate.showEvents()
         elif payload == "reminders:toggle":
             save_show_reminders(not load_show_reminders())
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
-            self._delegate.applyAppearance_(load_appearance_mode())
-            self._delegate.refreshPrefsPanel()
+            self._delegate.showEvents()
         elif payload == "allday:toggle":
             save_show_allday(not load_show_allday())
-            self._delegate.applyAppearance_(load_appearance_mode())
-            self._delegate.refreshPrefsPanel()
+            if self._delegate._store:
+                self._delegate._events = fetch_month_events(self._delegate._store)
+            self._delegate.showEvents()
+        elif payload == "quit":
+            AppKit.NSApp.terminate_(None)
         elif payload.startswith("pillfont:"):
             save_pill_font(payload[9:])
             self._delegate._update_icon()
@@ -1958,6 +1976,7 @@ class HuddleDelegate(AppKit.NSObject):
 
             pop = AppKit.NSPopover.alloc().init()
             pop.setContentViewController_(vc)
+            pop.setAppearance_(AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameVibrantDark))
             pop.setContentSize_(Foundation.NSMakeSize(PREFS_W, PREFS_H))
             pop.setBehavior_(AppKit.NSPopoverBehaviorTransient)
             self._prefs_pop = pop
