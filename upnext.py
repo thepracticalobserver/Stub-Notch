@@ -836,7 +836,8 @@ html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px;
 html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
-html.wide .empty-msg { padding: 2px 0 0; gap: 2px; }
+html.wide .events-pane { position: relative; }
+html.wide .empty-msg { position: absolute; inset: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
 html.wide .empty-ic { display: none; }
 html.wide .empty-msg .long, html.wide .empty-msg span:not(.long) { display: none; }
 html.wide .empty-msg b .today { display: none; }
@@ -1865,6 +1866,11 @@ class NotchHost:
         self._panel.orderFrontRegardless()
         self._panel.makeKeyWindow()
         self._shown = True
+        try:   # every time it opens, start on today
+            self._vc.view().evaluateJavaScript_completionHandler_(
+                "if (typeof selectDateStr === 'function') { selectedDate = null; selectDateStr(fmtD(new Date())); }", None)
+        except Exception:
+            pass
         tap_haptic()
         self._animate(True, self._token, None)
         self._start_auto_hide()
