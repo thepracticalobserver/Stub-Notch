@@ -839,8 +839,9 @@ html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
 html.wide .events-pane { position: relative; }
 html.wide .empty-msg { position: absolute; inset: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
 html.wide .empty-ic { display: none; }
-html.wide .empty-msg .long, html.wide .empty-msg span:not(.long) { display: none; }
-html.wide .empty-msg b .today { display: none; }
+html.wide .empty-msg .std { display: none; }
+html.wide .empty-msg .nx { font: 500 10.5px var(--mono); color: var(--sub); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not(.wide) .empty-msg .nx { display: none; }
 html.wide .empty-msg b { font-size: 12px; white-space: nowrap; }
 html.wide .events-day-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
@@ -1011,6 +1012,20 @@ function spoken(min) {
 
 var rowIndex = 0;
 
+function nextHint(dateStr) {
+  var nx = null;
+  ALL_EVENTS.forEach(function(e){
+    if (e.date > dateStr && !(e.all_day && false)) {
+      if (!nx || e.date < nx.date || (e.date === nx.date && e.start_dt < nx.start_dt)) nx = e;
+    }
+  });
+  if (!nx) return '';
+  var p = nx.date.split('-');
+  var d = new Date(+p[0], +p[1]-1, +p[2]);
+  var lab = d.toLocaleDateString('en-US', {weekday:'short'}) + ' ' + d.getDate();
+  return '<span class="nx">Next: ' + lab + ' \u00B7 ' + esc(nx.title) + '</span>';
+}
+
 function renderEvents(dateStr) {
   var tt = document.getElementById('hdr-title');
   if (tt) {
@@ -1030,7 +1045,7 @@ function renderEvents(dateStr) {
   })();
 
   if (evs.length === 0) {
-    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>No events' + (dateStr === TODAY_STR ? '<span class="long"> today</span>' : '<span class="long"> on ' + lbl + '</span>') + '</b><span>Enjoy your free time!</span></div>';
+    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>' + (document.documentElement.classList.contains('wide') ? (dateStr === TODAY_STR ? 'Nothing today' : 'Nothing planned') : 'No events' + (dateStr === TODAY_STR ? ' today' : ' on ' + lbl)) + '</b><span class="std">Enjoy your free time!</span>' + nextHint(dateStr) + '</div>';
     pane.scrollTop = 0;
     return;
   }
