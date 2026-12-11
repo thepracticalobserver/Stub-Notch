@@ -1704,7 +1704,7 @@ class ChargeView(AppKit.NSView):
         bw, bh = 28.0, 14.0
         cy = H - self.nh / 2
         bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
-        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, a)
+        green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a)   # vivid, flat green like the system charging icon
         outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5, 3.5)
         outline.setLineWidth_(1.0)
         AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setStroke()
@@ -1723,9 +1723,9 @@ class ChargeView(AppKit.NSView):
         sx = bx + inset - 10 + (fw + 20) * self.phase
         grad = AppKit.NSGradient.alloc().initWithColors_([
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0),
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.55 * a),
+            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.22 * a),
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
-        grad.drawInRect_angle_(R(sx, by, 10.0, bh), 0.0)
+        grad.drawInRect_angle_(R(sx, by, 8.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
         # bolt: big, bold and solid white, spanning the battery's height
         mx, my = bx + bw / 2, by + bh / 2
@@ -1736,6 +1736,10 @@ class ChargeView(AppKit.NSView):
             bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
         bolt.closePath()
         bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
+        bolt.setLineWidth_(1.3)
+        bolt.setLineWidth_(2.4)
+        AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.05, 0.35, 0.12, 0.45 * a).setStroke()
+        bolt.stroke()
         bolt.setLineWidth_(1.3)
         AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
         bolt.fill()
