@@ -1030,7 +1030,7 @@ function renderEvents(dateStr) {
   var tt = document.getElementById('hdr-title');
   if (tt) {
     var pp = dateStr.split('-');
-    tt.textContent = new Date(+pp[0], +pp[1]-1, +pp[2]).toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
+    tt.textContent = new Date(+pp[0], +pp[1]-1, +pp[2]).toLocaleDateString('en-US', {month:'long', day:'numeric'});
   }
   var pane = document.getElementById('events-pane');
   if (!pane) return;
@@ -1156,7 +1156,7 @@ def generate_html(events, mode=None):
     now      = datetime.datetime.now()
     today    = now.date()
     today_str = today.strftime("%Y-%m-%d")
-    date_str = now.strftime("%A, %B %-d")
+    date_str = now.strftime("%B %-d")
     name     = get_first_name()
     greet    = greeting()
 
