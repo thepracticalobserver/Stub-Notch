@@ -2252,7 +2252,9 @@ class LockView(AppKit.NSView):
         # battery
         cx = x0 + D / 2
         low = pct is not None and pct <= 20 and not plugged
-        ring(cx, (pct or 0) / 100.0, red if low else green, shimmer=bool(plugged))
+        mid = pct is not None and pct <= 40 and not plugged and not low
+        amber = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.624, 0.039, 1.0)     # #FF9F0A, 21 to 40 percent unplugged
+        ring(cx, (pct or 0) / 100.0, red if low else (amber if mid else green), shimmer=bool(plugged))
         try:
             img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("bolt.fill" if plugged else "laptopcomputer", None)
             cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(19.0 if plugged else 20.0, AppKit.NSFontWeightRegular)
