@@ -1196,6 +1196,141 @@ class PrefsActionHandler(AppKit.NSObject):
             self._delegate.refreshPrefsPanel()
 
 
+# ── notch host ─────────────────────────────────────────────────────────────────
+NOTCH_MODE = True   # False = classic menu bar icon + popover
+
+def notch_screen():
+    for sc in AppKit.NSScreen.screens():
+        try:
+            if sc.safeAreaInsets().top > 0:
+                return sc
+        except Exception:
+            pass
+    return AppKit.NSScreen.mainScreen()
+
+def notch_rect(sc):
+    """(x, width, height) of the camera housing in screen coordinates, or a small top-centre target when there is none."""
+    f = sc.frame()
+    try:
+        h = sc.safeAreaInsets().top
+        if h > 0:
+            l = sc.auxiliaryTopLeftArea(); r = sc.auxiliaryTopRightArea()
+            w = f.size.width - l.size.width - r.size.width
+            return f.origin.x + l.size.width, w, h
+    except Exception:
+        pass
+    w = 140.0
+    return f.origin.x + (f.size.width - w) / 2, w, 6.0
+
+
+class NotchPanel(AppKit.NSPanel):
+    def canBecomeKeyWindow(self):  return True
+    def canBecomeMainWindow(self): return False
+
+
+class NotchBox(AppKit.NSView):
+    """Black body that hangs from the notch: square at the top, rounded at the bottom."""
+    def drawRect_(self, rect):
+        b = self.bounds()
+        AppKit.NSColor.blackColor().setFill()
+        r = Foundation.NSMakeRect(b.origin.x, b.origin.y, b.size.width, b.size.height + 24)
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(r, 20, 20).fill()
+
+
+class Hotspot(AppKit.NSView):
+    """Invisible click target over the notch. Also stands in for the status item button."""
+    def initWithDelegate_(self, delegate):
+        self = objc.super(Hotspot, self).init()
+        if self is not None:
+            self._delegate = delegate
+        return self
+    def mouseDown_(self, event):
+        self._delegate.togglePopover_(self)
+    def rightMouseDown_(self, event):
+        self._delegate._showContextMenu()
+    def acceptsFirstMouse_(self, event): return True
+    def setImage_(self, img): pass
+    def setTitle_(self, t): pass
+
+
+class NotchHost:
+    """Acts like the status item and the popover, but hangs a panel from the notch."""
+    HOT_LEVEL = 101
+
+    def __init__(self, delegate, vc):
+        self._vc = vc
+        self._shown = False
+        self._monitor = None
+        sc = notch_screen()
+        x, w, h = notch_rect(sc)
+        top = sc.frame().origin.y + sc.frame().size.height
+        hp = NotchPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            Foundation.NSMakeRect(x, top - h, w, h),
+            AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False)
+        hp.setOpaque_(False)
+        hp.setBackgroundColor_(AppKit.NSColor.colorWithWhite_alpha_(0.0, 0.01))
+        hp.setHasShadow_(False)
+        hp.setLevel_(self.HOT_LEVEL)
+        hp.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                  | AppKit.NSWindowCollectionBehaviorStationary
+                                  | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
+        self._button = Hotspot.alloc().initWithDelegate_(delegate)
+        self._button.setFrame_(Foundation.NSMakeRect(0, 0, w, h))
+        hp.setContentView_(self._button)
+        hp.orderFrontRegardless()
+        self._hot = hp
+
+        self._panel = NotchPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+            Foundation.NSMakeRect(0, 0, POPOVER_W, MAX_POP_H),
+            AppKit.NSWindowStyleMaskBorderless | (1 << 7), AppKit.NSBackingStoreBuffered, False)
+        self._panel.setOpaque_(False)
+        self._panel.setBackgroundColor_(AppKit.NSColor.clearColor())
+        self._panel.setHasShadow_(True)
+        self._panel.setLevel_(self.HOT_LEVEL)
+        self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+                                           | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
+        self._box = NotchBox.alloc().init()
+        self._box.addSubview_(vc.view())
+        self._panel.setContentView_(self._box)
+
+    # status-item surface
+    def button(self): return self._button
+
+    # popover surface
+    def isShown(self): return self._shown
+    def setContentSize_(self, size): pass
+
+    def showRelativeToRect_ofView_preferredEdge_(self, rect, view, edge):
+        sc = notch_screen()
+        x, w, h = notch_rect(sc)
+        f  = sc.frame()
+        pw = POPOVER_W
+        ph = MAX_POP_H + h
+        self._box.setFrame_(Foundation.NSMakeRect(0, 0, pw, ph))
+        self._vc.view().setFrameOrigin_(Foundation.NSMakePoint(0, 0))
+        self._panel.setFrame_display_(Foundation.NSMakeRect(
+            f.origin.x + x + w / 2 - pw / 2, f.origin.y + f.size.height - ph, pw, ph), True)
+        self._panel.setAlphaValue_(0.0)
+        self._panel.orderFrontRegardless()
+        self._panel.makeKeyWindow()
+        self._panel.animator().setAlphaValue_(1.0)
+        self._shown = True
+        def outside(ev):
+            pt = AppKit.NSEvent.mouseLocation()
+            if not (Foundation.NSPointInRect(pt, self._panel.frame())
+                    or Foundation.NSPointInRect(pt, self._hot.frame())):
+                self.performClose_(None)
+        self._monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
+            AppKit.NSEventMaskLeftMouseDown | AppKit.NSEventMaskRightMouseDown, outside)
+
+    def performClose_(self, sender):
+        if self._monitor is not None:
+            AppKit.NSEvent.removeMonitor_(self._monitor)
+            self._monitor = None
+        self._panel.orderOut_(None)
+        self._shown = False
+
+
 class HuddleDelegate(AppKit.NSObject):
 
     def applicationDidFinishLaunching_(self, _notif):
@@ -1206,22 +1341,27 @@ class HuddleDelegate(AppKit.NSObject):
         self._prefs_wv     = None
         self._prefs_action = None
 
-        self._si = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
-        self._update_icon()
-        btn = self._si.button()
-        btn.setTarget_(self)
-        btn.setAction_(objc.selector(self.togglePopover_, signature=b'v@:@'))
-        btn.sendActionOn_(AppKit.NSEventMaskLeftMouseUp | AppKit.NSEventMaskRightMouseUp)
-
         self._vc = PopoverVC.alloc().init()
         self._vc.loadView()
         action_handler = ActionHandler.alloc().initWithDelegate_(self)
         self._vc.setActionHandler_(action_handler)
 
-        self._pop = AppKit.NSPopover.alloc().init()
-        self._pop.setBehavior_(AppKit.NSPopoverBehaviorTransient)
-        self._pop.setContentViewController_(self._vc)
-        self._pop.setContentSize_(Foundation.NSMakeSize(POPOVER_W, MAX_POP_H))
+        if NOTCH_MODE:
+            self._host = NotchHost(self, self._vc)
+            self._si   = self._host
+            self._pop  = self._host
+            self._update_icon()
+        else:
+            self._si = AppKit.NSStatusBar.systemStatusBar().statusItemWithLength_(-1)
+            self._update_icon()
+            btn = self._si.button()
+            btn.setTarget_(self)
+            btn.setAction_(objc.selector(self.togglePopover_, signature=b'v@:@'))
+            btn.sendActionOn_(AppKit.NSEventMaskLeftMouseUp | AppKit.NSEventMaskRightMouseUp)
+            self._pop = AppKit.NSPopover.alloc().init()
+            self._pop.setBehavior_(AppKit.NSPopoverBehaviorTransient)
+            self._pop.setContentViewController_(self._vc)
+            self._pop.setContentSize_(Foundation.NSMakeSize(POPOVER_W, MAX_POP_H))
 
         store = EventKit.EKEventStore.alloc().init()
         def handler(granted, error):
