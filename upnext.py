@@ -1692,7 +1692,9 @@ class ChargeView(AppKit.NSView):
             kh = min(1.0, self.k / 0.55)
             kh = kh * kh * (3 - 2 * kh)
             hh = self.nh * kh
-            w = self.nw * 0.5 + (W - self.nw * 0.5) * self.k
+            kw = min(1.0, self.k / 0.8)
+            kw = 1 - (1 - kw) ** 3
+            w = self.nw * 0.5 + (W - self.nw * 0.5) * kw
         else:
             hh = self.nh
             w = self.nw + (W - self.nw) * self.k
@@ -1708,9 +1710,11 @@ class ChargeView(AppKit.NSView):
         path.closePath()
         AppKit.NSColor.blackColor().setFill()
         path.fill()
-        a = max(0.0, min(1.0, (self.k - 0.7) / 0.3))
+        a = max(0.0, min(1.0, ((self.k - 0.8) / 0.2) if self.edge else ((self.k - 0.7) / 0.3)))   # content waits until the pill has reached it
         if a <= 0:
             return
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        path.addClip()                                                    # and can never show outside the pill
         ear = (W - self.nw) / 2
         # battery on the left
         cx = ear / 2
@@ -1769,6 +1773,7 @@ class ChargeView(AppKit.NSView):
         size = txt.sizeWithAttributes_(attrs)
         rx = W - ear / 2
         txt.drawAtPoint_withAttributes_(P(sn(rx - size.width / 2), sn(cy - size.height / 2)), attrs)
+        AppKit.NSGraphicsContext.restoreGraphicsState()
 
 
 class ChargePill:
