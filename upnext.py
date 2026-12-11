@@ -1817,7 +1817,7 @@ class NotchHost:
         # the page sits where it will finally rest and the clip only uncovers it, so nothing drifts while opening
         fx = NOTCH_TOP_R + ((W - 2 * NOTCH_TOP_R) - vw) / 2
         fy = (H - self._band) - vh
-        v.setFrameOrigin_(Foundation.NSMakePoint(fx - (x0 + tr), fy - y0))
+        v.setFrameOrigin_(Foundation.NSMakePoint(round(fx) - (x0 + tr), round(fy) - y0))   # whole points, so text stays sharp on 1x monitors
         a = max(0.0, min(1.0, (k - 0.55) / 0.35))
         self._battery.setAlphaValue_(a)
         box.setNeedsDisplay_(True)
@@ -1873,7 +1873,13 @@ class NotchHost:
         self._box.band = band
         self._box.edge = not has_notch(sc)
         self._box.progress = 0.0
-        self._panel.setFrame_display_(Foundation.NSMakeRect(x + w / 2 - pw / 2, top - ph, pw, ph), False)   # notch_rect's x is already in screen coordinates
+        scale = float(sc.backingScaleFactor() or 2.0)
+        snap = lambda v: round(v * scale) / scale          # land on whole device pixels, or the whole panel looks soft
+        self._panel.setFrame_display_(Foundation.NSMakeRect(snap(x + w / 2 - pw / 2), snap(top - ph), pw, ph), False)   # notch_rect's x is already in screen coordinates
+        for lay in (self._box.layer(), self._clip.layer(), self._vc.view().layer()):
+            if lay is not None:
+                lay.setContentsScale_(scale)
+        self._vc.view().setNeedsDisplay_(True)
         self._layout(pw, ph)
         self.refresh_battery()
         self._apply(0.0)
