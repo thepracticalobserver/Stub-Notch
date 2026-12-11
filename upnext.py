@@ -1701,7 +1701,7 @@ class ChargeView(AppKit.NSView):
         ear = (W - self.nw) / 2
         # battery on the left
         cx = ear / 2
-        bw, bh = 26.0, 12.0
+        bw, bh = 28.0, 14.0
         cy = H - self.nh / 2
         bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
         green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, a)
@@ -1727,16 +1727,20 @@ class ChargeView(AppKit.NSView):
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
         grad.drawInRect_angle_(R(sx, by, 10.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        # bolt, breathing gently
-        import math
-        pulse = 0.8 + 0.2 * math.sin(self.phase * 2 * math.pi)
+        # bolt: full height, steady white with a thin dark edge so it reads over the green and the shine
         mx, my = bx + bw / 2, by + bh / 2
+        sc = 1.0
+        pts = [(1.9, 5.0), (-3.2, -0.5), (-0.6, -0.5), (-1.9, -5.0), (3.2, 0.5), (0.6, 0.5)]
         bolt = AppKit.NSBezierPath.bezierPath()
-        bolt.moveToPoint_(P(mx + 1.2, my + 4.4)); bolt.lineToPoint_(P(mx - 2.6, my - 0.2))
-        bolt.lineToPoint_(P(mx - 0.4, my - 0.2)); bolt.lineToPoint_(P(mx - 1.2, my - 4.4))
-        bolt.lineToPoint_(P(mx + 2.6, my + 0.2)); bolt.lineToPoint_(P(mx + 0.4, my + 0.2))
+        for n, (dx, dy) in enumerate(pts):
+            pt = P(mx + dx * sc, my + dy * sc)
+            bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
         bolt.closePath()
-        AppKit.NSColor.colorWithWhite_alpha_(1.0, a * pulse).setFill()
+        bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
+        bolt.setLineWidth_(1.1)
+        AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.05, 0.30, 0.10, 0.55 * a).setStroke()
+        bolt.stroke()
+        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
         bolt.fill()
         # percent on the right
         txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
@@ -2047,12 +2051,16 @@ class NotchHost:
         pct, plugged = b
         self._battery.set_info(b)
         if plugged and not self._plugged:
-            self._charge.show(pct)
+            self._charge.show(pct)                       # charger just connected
+        elif plugged and pct >= 100 and self._last_pct < 100:
+            self._charge.show(pct)                       # charge just reached full
         self._plugged = plugged
+        self._last_pct = pct
 
     def start_charge_watch(self):
         b = read_battery()
         self._plugged = bool(b and b[1])
+        self._last_pct = b[0] if b else 0
         self._charge = ChargePill(self)
         self._power_watch = watch_power(self._power_changed)
 
