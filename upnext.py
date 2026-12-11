@@ -840,7 +840,7 @@ html.wide .events-pane { position: relative; }
 html.wide .empty-msg { position: absolute; inset: 0; padding: 0; display: flex; align-items: center; justify-content: center; }
 html.wide .empty-ic { display: none; }
 html.wide .empty-msg .std { display: none; }
-html.wide .empty-msg .nx { font: 500 10.5px var(--mono); color: var(--sub); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.wide .empty-msg .nx { font: 500 10.5px var(--mono); color: var(--sub); max-width: 196px; text-align: center; line-height: 1.35; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 html:not(.wide) .empty-msg .nx { display: none; }
 html.wide .empty-msg b { font-size: 12px; white-space: nowrap; }
 html.wide .events-day-lbl, html.wide .sec, html.wide .rail { display: none; }
