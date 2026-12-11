@@ -778,7 +778,7 @@ html.wide .empty-ic { display: none; }
 html.wide .empty-msg .long, html.wide .empty-msg span:not(.long) { display: none; }
 html.wide .empty-msg b .today { display: none; }
 html.wide .empty-msg b { font-size: 12px; white-space: nowrap; }
-html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
+html.wide .events-day-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
 html.wide .tk { margin: 0 0 2px; background: transparent; border: none; border-radius: 9px; min-height: 30px; align-items: center; }
 html.wide .tk::before, html.wide .tk::after, html.wide .tk-stub::after { display: none; }
