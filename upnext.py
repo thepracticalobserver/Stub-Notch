@@ -1727,7 +1727,7 @@ class ChargeView(AppKit.NSView):
             AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
         grad.drawInRect_angle_(R(sx, by, 10.0, bh), 0.0)
         AppKit.NSGraphicsContext.restoreGraphicsState()
-        # bolt: big and bold, a dark body with a bright outline, spanning the battery's height
+        # bolt: big, bold and solid white, spanning the battery's height
         mx, my = bx + bw / 2, by + bh / 2
         pts = [(2.7, 5.9), (-3.9, -0.7), (-0.8, -0.7), (-2.7, -5.9), (3.9, 0.7), (0.8, 0.7)]
         bolt = AppKit.NSBezierPath.bezierPath()
@@ -1737,7 +1737,7 @@ class ChargeView(AppKit.NSView):
         bolt.closePath()
         bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
         bolt.setLineWidth_(1.3)
-        AppKit.NSColor.colorWithWhite_alpha_(0.06, a).setFill()
+        AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
         bolt.fill()
         AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
         bolt.stroke()
