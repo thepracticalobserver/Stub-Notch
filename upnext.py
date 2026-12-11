@@ -808,8 +808,6 @@ html.wide .tk.inv .tk-foot { display: block; }
 html.wide .tk-bar { display: none; }
 html.wide .tk-arrow { padding-right: 9px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; }
-html.wide .sd-dots .tk-dot { background: var(--sub) !important; opacity: 0.85; }
-html.wide .sd.sel .sd-dots .tk-dot, html.wide .sd.today .sd-dots .tk-dot { background: var(--text) !important; }
 
 /* ── footer ── */
 .footer { flex-shrink: 0; border-top: 1px solid var(--line); }
@@ -880,10 +878,10 @@ function renderCalendar() {
     var ds = fmtD(d);
     var seen = {}, dots = '';
     ALL_EVENTS.filter(function(e){ return e.date === ds; }).forEach(function(e){
-      var L = initial(e.title), k = L + e.color;
+      var L = initial(e.title), k = L + evColor(e);
       if (seen[k] || Object.keys(seen).length >= 3) return;
       seen[k] = 1;
-      dots += '<span class="tk-dot'+(lum(e.color) > 0.62 ? ' dk' : '')+'" style="background:'+e.color+'">'+L+'</span>';
+      dots += '<span class="tk-dot'+(lum(evColor(e)) > 0.62 ? ' dk' : '')+'" style="background:'+evColor(e)+'">'+L+'</span>';
     });
     html += '<div class="sd'+(ds === TODAY_STR ? ' today' : '')+(ds === selectedDate ? ' sel' : '')
       + '" onclick="selectDateStr(\''+ds+'\')"><span class="sd-dow">'+DOW[i]+'</span>'
@@ -905,6 +903,14 @@ function selectDateStr(dateStr) {
 }
 
 var EMOJI_RULES = [["🥡", ["takeout", "take-out", "takeaway", "delivery order"]], ["🍬", ["sugar", "snack", "sweets"]], ["🌿", ["stay clean", "stay sober", "sober"]], ["🌴", ["ooo", "leave", "holiday", "vacation", "closed", "off", "pto"]], ["🎉", ["party", "celebrat", "offsite", "social", "happy hour"]], ["🎓", ["bootcamp", "training", "workshop", "webinar", "onboarding", "enablement", "kt"]], ["🚀", ["kick off", "kickoff", "launch", "release"]], ["🙋", ["office hour", "q&a", "qna", "ama"]], ["💡", ["jam", "brainstorm", "ideation", "idea"]], ["📈", ["revdrop", "pipeline", "forecast", "pricing", "sales", "sdr", "gtm", "quota", "speed to close", "revenue", "marketing"]], ["🖥️", ["demo", "presentation", "present", "deck", "dry run", "walkthrough"]], ["🎤", ["interview", "panel", "keynote", "talk", "town hall", "all hands"]], ["🔍", ["review", "audit", "retro", "health", "analysis"]], ["💬", ["standup", "huddle", "sync", "catch up", "catchup", "check-in", "check in", "chat", "touch base"]], ["🤝", ["1:1", "<>", "meet", "intro", "trumpet", "partner", "customer", "client"]], ["🍽️", ["lunch", "dinner", "breakfast", "brunch", "break"]], ["🍗", ["chicken", "turkey", "poultry"]], ["🥩", ["meat", "steak", "beef", "mutton", "lamb", "pork"]], ["🐟", ["fish", "salmon", "prawn", "shrimp", "seafood"]], ["🥚", ["egg"]], ["🥛", ["milk", "curd", "yogurt", "yoghurt", "dairy", "cheese", "butter", "paneer"]], ["🍞", ["bread", "bun", "toast", "bakery"]], ["🍎", ["fruit", "apple", "banana", "mango", "orange", "grape", "berry", "berries"]], ["🥦", ["veg", "salad", "onion", "tomato", "potato", "carrot", "spinach", "greens"]], ["🍚", ["rice", "dal", "atta", "flour", "grain", "pasta", "noodle"]], ["☕", ["coffee", "tea", "chai"]], ["🍕", ["pizza", "burger", "lunch", "dinner", "breakfast", "snack", "cook", "recipe", "restaurant"]], ["🛒", ["grocer", "supermarket", "shopping"]], ["📓", ["notebook", "notepad", "diary", "journal", "book"]], ["✏️", ["pen", "pencil", "stationer", "marker", "eraser", "highlighter"]], ["📚", ["read", "library", "textbook", "study", "homework", "exam", "class", "course"]], ["🎙️", ["record", "podcast", "mic", "voiceover"]], ["🎬", ["video", "film", "shoot", "edit", "reel", "movie"]], ["💻", ["laptop", "code", "deploy", "bug", "pull request", "commit", "website", "app"]], ["📞", ["call", "phone", "ring"]], ["✉️", ["mail", "email", "reply", "inbox", "letter"]], ["📦", ["parcel", "package", "courier", "delivery", "deliver", "pickup", "ship"]], ["💳", ["pay", "bill", "invoice", "rent", "emi", "fee", "subscription", "recharge", "refund"]], ["💰", ["bank", "tax", "salary", "budget", "transfer", "invest", "loan", "insurance"]], ["💊", ["medicine", "tablet", "pill", "pharmacy", "vitamin", "dose"]], ["🩺", ["doctor", "dentist", "clinic", "hospital", "checkup", "appointment", "therapy"]], ["🏋️", ["gym", "workout", "exercise", "run", "yoga", "walk", "swim", "cycle"]], ["🧺", ["laundry", "iron", "clothes", "wash"]], ["🧹", ["clean", "sweep", "mop", "dust", "tidy"]], ["🔧", ["fix", "repair", "service", "plumber", "electrician", "mechanic"]], ["🚗", ["car", "petrol", "fuel", "drive", "parking", "uber", "taxi", "bike"]], ["✈️", ["flight", "ticket", "passport", "visa", "airport", "trip", "travel", "hotel", "pack"]], ["🎂", ["birthday", "cake", "anniversary", "party", "gift", "wedding"]], ["🌱", ["plant", "water", "garden", "flower"]], ["🐶", ["dog", "puppy", "vet", "pet", "cat"]], ["🔑", ["key", "lock", "password", "renew"]], ["📝", ["form", "sign", "submit", "document", "file", "report", "write", "draft", "notes"]], ["📅", ["meeting", "schedule", "book a", "plan"]], ["🎁", ["surprise", "present"]]];
+var DOT_PALETTE = ['#4C8DF6','#E9A23B','#2FB5A3','#F07A57','#5DB86B','#5BC0EB','#E8D44D','#E5534B'];
+function evColor(ev) {
+  if (ev.reminder) return 'rgb(46,107,62)';
+  var e = emojiFor(ev.title, '');
+  if (!e) return '#8A8F98';
+  for (var i = 0; i < EMOJI_RULES.length; i++) if (EMOJI_RULES[i][0] === e) return DOT_PALETTE[i % DOT_PALETTE.length];
+  return '#8A8F98';
+}
 function emojiFor(title, fb) {
   var t = String(title || '').toLowerCase();
   var words = t.split(/[^a-z0-9]+/).filter(function(w){ return w.length; });
