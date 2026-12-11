@@ -1668,12 +1668,16 @@ class BatteryView(AppKit.NSView):
             bolt.fill()
 
 
+import math
+
+
 class ChargeView(AppKit.NSView):
     """The pop-out beside the notch while charging: a battery with a moving shine on the left, the percent on the right."""
     k = 0.0          # 0 is the notch, 1 is fully extended
     phase = 0.0      # 0..1 loop of the charging shine
     pct = 0
     nw = 185.0
+    nh = 33.5        # height of the notch itself; the view is a little taller so the black reaches past the screen's top edge
 
     def drawRect_(self, rect):
         P = Foundation.NSMakePoint
@@ -1685,8 +1689,9 @@ class ChargeView(AppKit.NSView):
         r = 11.0
         path = AppKit.NSBezierPath.bezierPath()
         path.moveToPoint_(P(x0, H)); path.lineToPoint_(P(x0 + w, H))
-        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0 + w, 0), P(x0, 0), r)
-        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0, 0), P(x0, H), r)
+        yb = H - self.nh
+        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0 + w, yb), P(x0, yb), r)
+        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0, yb), P(x0, H), r)
         path.closePath()
         AppKit.NSColor.blackColor().setFill()
         path.fill()
@@ -1697,7 +1702,8 @@ class ChargeView(AppKit.NSView):
         # battery on the left
         cx = ear / 2
         bw, bh = 26.0, 12.0
-        bx, by = cx - bw / 2 - 1, round((H - bh) / 2)
+        cy = H - self.nh / 2
+        bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
         green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, a)
         outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5, 3.5)
         outline.setLineWidth_(1.0)
@@ -1738,7 +1744,7 @@ class ChargeView(AppKit.NSView):
                  AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
         size = txt.sizeWithAttributes_(attrs)
         rx = W - ear / 2
-        txt.drawAtPoint_withAttributes_(P(rx - size.width / 2, (H - size.height) / 2), attrs)
+        txt.drawAtPoint_withAttributes_(P(rx - size.width / 2, cy - size.height / 2), attrs)
 
 
 class ChargePill:
@@ -1772,7 +1778,7 @@ class ChargePill:
         if sc is None or not has_notch(sc) or self._host._shown:
             return
         nx, nw, nh = notch_rect(sc)
-        W, H = nw + 2 * self.EAR, nh
+        W, H = nw + 2 * self.EAR, math.ceil(nh) + 1.0
         if self._panel is None:
             self._build(W, H)
         self._stop()
@@ -1781,7 +1787,7 @@ class ChargePill:
         ox = round((nx + nw / 2 - W / 2) * scale) / scale
         self._panel.setFrame_display_(Foundation.NSMakeRect(ox, f.origin.y + f.size.height - H, W, H), False)
         self._view.setFrame_(Foundation.NSMakeRect(0, 0, W, H))
-        self._view.nw, self._view.pct, self._view.k, self._view.phase = nw, pct, 0.0, 0.0
+        self._view.nw, self._view.nh, self._view.pct, self._view.k, self._view.phase = nw, nh, pct, 0.0, 0.0
         self._panel.orderFrontRegardless()
         import time as _t
         t0 = _t.time()
