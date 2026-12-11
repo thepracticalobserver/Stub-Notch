@@ -687,6 +687,7 @@ html.dark .tk.inv .tk-stub::after {
   font-size: 10px; font-weight: 700; color: #fff; line-height: 1;
 }
 .tk-dot.dk { color: #1F2A22; }
+.tk-emo { display: none; }
 .tk-time { font-family: var(--mono); font-size: 10px; font-weight: 500; color: inherit; opacity: 0.85; }
 .tk-body { flex: 1; min-width: 0; padding: 9px 12px 9px 12px; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
 .tk-title {
@@ -729,14 +730,18 @@ html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 4px 0 0 0; min-width: 0; }
 html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
-html.wide .tk { margin: 0 0 2px; background: transparent; border: none; border-radius: 9px; min-height: 30px; align-items: center; }
-html.wide .tk::before, html.wide .tk::after, html.wide .tk-stub::after { display: none; }
-html.wide .tk.inv { background: var(--text); }
+html.wide .tk { --stub: 38px; margin: 0 0 6px; background: var(--surface); border: 0.5px solid var(--line); border-radius: 12px; min-height: 38px; align-items: stretch; }
+html.wide .tk::before, html.wide .tk::after { width: 9px; height: 9px; left: calc(var(--stub) - 4.5px); }
+html.wide .tk::before { top: -4.5px; }
+html.wide .tk::after { bottom: -4.5px; }
+html.wide .tk-stub::after { top: 6px; bottom: 6px; }
+html.wide .tk.inv { background: var(--text); border-color: var(--text); }
 html.wide .tk.pending { background-image: none; opacity: 0.6; }
-html.wide .tk-stub { width: auto; flex-direction: row; gap: 6px; padding: 0 0 0 10px; }
-html.wide .tk-dot { width: 7px; height: 7px; font-size: 0; }
-html.wide .tk-time { font-size: 10px; opacity: 0.6; }
-html.wide .tk-body { padding: 6px 10px 6px 8px; gap: 1px; }
+html.wide .tk-stub { width: var(--stub); flex-direction: column; gap: 2px; padding: 5px 0; }
+html.wide .tk-stub .tk-dot { display: none; }
+html.wide .tk-emo { display: inline; font-size: 13px; line-height: 1; }
+html.wide .tk-time { font-size: 8.5px; opacity: 0.7; }
+html.wide .tk-body { padding: 5px 10px 5px 10px; gap: 1px; }
 html.wide .tk-title { font-size: 12px; font-weight: 600; }
 html.wide .tk-foot { display: none; }
 html.wide .tk.inv .tk-foot { display: block; }
@@ -831,6 +836,22 @@ function selectDateStr(dateStr) {
   renderEvents(dateStr);
 }
 
+var EMOJI_RULES = [["🥡", ["takeout", "take-out", "takeaway", "delivery order"]], ["🍬", ["sugar", "snack", "sweets"]], ["🌿", ["stay clean", "stay sober", "sober"]], ["🌴", ["ooo", "leave", "holiday", "vacation", "closed", "off", "pto"]], ["🎉", ["party", "celebrat", "offsite", "social", "happy hour"]], ["🎓", ["bootcamp", "training", "workshop", "webinar", "onboarding", "enablement", "kt"]], ["🚀", ["kick off", "kickoff", "launch", "release"]], ["🙋", ["office hour", "q&a", "qna", "ama"]], ["💡", ["jam", "brainstorm", "ideation", "idea"]], ["📈", ["revdrop", "pipeline", "forecast", "pricing", "sales", "sdr", "gtm", "quota", "speed to close", "revenue", "marketing"]], ["🖥️", ["demo", "presentation", "present", "deck", "dry run", "walkthrough"]], ["🎤", ["interview", "panel", "keynote", "talk", "town hall", "all hands"]], ["🔍", ["review", "audit", "retro", "health", "analysis"]], ["💬", ["standup", "huddle", "sync", "catch up", "catchup", "check-in", "check in", "chat", "touch base"]], ["🤝", ["1:1", "<>", "meet", "intro", "trumpet", "partner", "customer", "client"]], ["🍽️", ["lunch", "dinner", "breakfast", "brunch", "break"]], ["🍗", ["chicken", "turkey", "poultry"]], ["🥩", ["meat", "steak", "beef", "mutton", "lamb", "pork"]], ["🐟", ["fish", "salmon", "prawn", "shrimp", "seafood"]], ["🥚", ["egg"]], ["🥛", ["milk", "curd", "yogurt", "yoghurt", "dairy", "cheese", "butter", "paneer"]], ["🍞", ["bread", "bun", "toast", "bakery"]], ["🍎", ["fruit", "apple", "banana", "mango", "orange", "grape", "berry", "berries"]], ["🥦", ["veg", "salad", "onion", "tomato", "potato", "carrot", "spinach", "greens"]], ["🍚", ["rice", "dal", "atta", "flour", "grain", "pasta", "noodle"]], ["☕", ["coffee", "tea", "chai"]], ["🍕", ["pizza", "burger", "lunch", "dinner", "breakfast", "snack", "cook", "recipe", "restaurant"]], ["🛒", ["grocer", "supermarket", "shopping"]], ["📓", ["notebook", "notepad", "diary", "journal", "book"]], ["✏️", ["pen", "pencil", "stationer", "marker", "eraser", "highlighter"]], ["📚", ["read", "library", "textbook", "study", "homework", "exam", "class", "course"]], ["🎙️", ["record", "podcast", "mic", "voiceover"]], ["🎬", ["video", "film", "shoot", "edit", "reel", "movie"]], ["💻", ["laptop", "code", "deploy", "bug", "pull request", "commit", "website", "app"]], ["📞", ["call", "phone", "ring"]], ["✉️", ["mail", "email", "reply", "inbox", "letter"]], ["📦", ["parcel", "package", "courier", "delivery", "deliver", "pickup", "ship"]], ["💳", ["pay", "bill", "invoice", "rent", "emi", "fee", "subscription", "recharge", "refund"]], ["💰", ["bank", "tax", "salary", "budget", "transfer", "invest", "loan", "insurance"]], ["💊", ["medicine", "tablet", "pill", "pharmacy", "vitamin", "dose"]], ["🩺", ["doctor", "dentist", "clinic", "hospital", "checkup", "appointment", "therapy"]], ["🏋️", ["gym", "workout", "exercise", "run", "yoga", "walk", "swim", "cycle"]], ["🧺", ["laundry", "iron", "clothes", "wash"]], ["🧹", ["clean", "sweep", "mop", "dust", "tidy"]], ["🔧", ["fix", "repair", "service", "plumber", "electrician", "mechanic"]], ["🚗", ["car", "petrol", "fuel", "drive", "parking", "uber", "taxi", "bike"]], ["✈️", ["flight", "ticket", "passport", "visa", "airport", "trip", "travel", "hotel", "pack"]], ["🎂", ["birthday", "cake", "anniversary", "party", "gift", "wedding"]], ["🌱", ["plant", "water", "garden", "flower"]], ["🐶", ["dog", "puppy", "vet", "pet", "cat"]], ["🔑", ["key", "lock", "password", "renew"]], ["📝", ["form", "sign", "submit", "document", "file", "report", "write", "draft", "notes"]], ["📅", ["meeting", "schedule", "book a", "plan"]], ["🎁", ["surprise", "present"]]];
+function emojiFor(title) {
+  var t = String(title || '').toLowerCase();
+  var words = t.split(/[^a-z0-9]+/).filter(function(w){ return w.length; });
+  for (var i = 0; i < EMOJI_RULES.length; i++) {
+    var keys = EMOJI_RULES[i][1];
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j], hit;
+      if (/[ :<&-]/.test(k)) hit = t.indexOf(k) >= 0;
+      else if (k.length <= 4) hit = words.some(function(w){ return w === k || w === k + 's' || w === k + 'ing'; });
+      else hit = words.some(function(w){ return w.indexOf(k) === 0; });
+      if (hit) return EMOJI_RULES[i][0];
+    }
+  }
+  return '\uD83D\uDDD3\uFE0F';
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
@@ -943,7 +964,7 @@ function evRow(ev, mode) {
   return '<div class="row'+(inv ? ' hi' : '')+(mode === 'past' ? ' past' : '')+'" style="--i:'+i+';--c:'+ev.color+'">'
     + '<div class="rail"><i></i></div>'
     + '<div class="'+cls+'"'+onclick+onctx+'>'
-    + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+initial(ev.title)+'</span>'
+    + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+initial(ev.title)+'</span><span class="tk-emo">'+emojiFor(ev.title)+'</span>'
     + '<span class="tk-time"'+(ev.all_day ? ' style="font-size:8px"' : '')+'>'+stubTime+'</span></div>'
     + '<div class="tk-body"><span class="tk-title">'+esc(ev.title)+'</span>'
     + '<span class="tk-foot">'+foot+'</span></div>'
@@ -1294,8 +1315,8 @@ SPRING_OPEN  = _bez(0.28, 1.22, 0.44, 1.0)   # a little overshoot, like Atoll's 
 SPRING_CLOSE = _bez(0.4, 0.0, 0.2, 1.0)
 EASE_OUT     = _bez(0.2, 0.0, 0.0, 1.0)
 
-NOTCH_TOP_R = 19.0   # concave "ears" where the panel meets the top edge (Atoll / boring.notch open shape)
-NOTCH_BOT_R = 24.0   # rounded bottom corners
+NOTCH_TOP_R = 22.0   # concave "ears" where the panel meets the top edge (Atoll / boring.notch open shape)
+NOTCH_BOT_R = 32.0   # rounded bottom corners
 
 class NotchBox(AppKit.NSView):
     """Black body in Atoll's notch shape. `progress` 0 is the notch itself, 1 is the open panel; only the drawing changes."""
@@ -1303,7 +1324,8 @@ class NotchBox(AppKit.NSView):
     notch_w  = 185.0
     band     = 34.0
 
-    def drawRect_(self, rect):
+    def geometry(self):
+        """(x0, y0, width, height, top radius, bottom radius) of the shape at the current progress, anchored top centre."""
         W = self.bounds().size.width
         H = self.bounds().size.height
         k = self.progress
@@ -1312,26 +1334,41 @@ class NotchBox(AppKit.NSView):
         sw = (self.notch_w + 2 * 6.0) + (W - (self.notch_w + 2 * 6.0)) * k
         sh = self.band + (H - self.band) * k
         br = min(br, sh / 2)
-        x0, y0 = (W - sw) / 2, H - sh          # anchored to the top centre
+        return (W - sw) / 2, H - sh, sw, sh, tr, br
+
+    def drawRect_(self, rect):
+        x0, y0, sw, sh, tr, br = self.geometry()
         P = lambda x, y: Foundation.NSMakePoint(x0 + x, y0 + y)
         path = AppKit.NSBezierPath.bezierPath()
-        def quad(to, ctl):
+        K = 0.62   # handle length toward the corner: longer than a circle's 0.55, so the curve eases in and out
+        def corner(to, ctl):
             cur = path.currentPoint()
             path.curveToPoint_controlPoint1_controlPoint2_(
                 to,
-                Foundation.NSMakePoint(cur.x + 2.0/3.0 * (ctl.x - cur.x), cur.y + 2.0/3.0 * (ctl.y - cur.y)),
-                Foundation.NSMakePoint(to.x  + 2.0/3.0 * (ctl.x - to.x),  to.y  + 2.0/3.0 * (ctl.y - to.y)))
+                Foundation.NSMakePoint(cur.x + K * (ctl.x - cur.x), cur.y + K * (ctl.y - cur.y)),
+                Foundation.NSMakePoint(to.x  + K * (ctl.x - to.x),  to.y  + K * (ctl.y - to.y)))
         path.moveToPoint_(P(0, sh))
-        quad(P(tr, sh - tr), P(tr, sh))
+        corner(P(tr, sh - tr), P(tr, sh))
         path.lineToPoint_(P(tr, br))
-        quad(P(tr + br, 0), P(tr, 0))
+        corner(P(tr + br, 0), P(tr, 0))
         path.lineToPoint_(P(sw - tr - br, 0))
-        quad(P(sw - tr, br), P(sw - tr, 0))
+        corner(P(sw - tr, br), P(sw - tr, 0))
         path.lineToPoint_(P(sw - tr, sh - tr))
-        quad(P(sw, sh), P(sw - tr, sh))
+        corner(P(sw, sh), P(sw - tr, sh))
         path.closePath()
         AppKit.NSColor.blackColor().setFill()
         path.fill()
+
+
+class Ticker(AppKit.NSObject):
+    """Receives display-link callbacks."""
+    def initWithBlock_(self, fn):
+        self = objc.super(Ticker, self).init()
+        if self is not None:
+            self._fn = fn
+        return self
+    def tick_(self, link):
+        self._fn(link)
 
 
 def read_battery():
@@ -1364,41 +1401,29 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """The percent inside a solid pill: green when plugged in (with a bolt), red when low, light otherwise. Dark text on a solid fill stays readable."""
+        """Just the percent in white, with a green bolt in front of it while plugged in."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        if plugged:     col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
-        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
-        else:           col = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0)
-        ink = AppKit.NSColor.blackColor()
-        pw, ph, cap = 36.0, 17.0, 2.0
-        px = W - pw - cap - 4.0
-        py = (H - ph) / 2
-        col.setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px, py, pw, ph), 5.0, 5.0).fill()
-        AppKit.NSColor.colorWithWhite_alpha_(0.55, 1.0).setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 3.0, cap, 6.0), 1.0, 1.0).fill()
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.7),
+        low = (pct <= 20 and not plugged)
+        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
                  AppKit.NSForegroundColorAttributeName: ink}
-        txt = AppKit.NSString.stringWithString_(str(pct))
+        txt = AppKit.NSString.stringWithString_(f"{pct}%")
         size = txt.sizeWithAttributes_(attrs)
-        bolt_w = 8.0 if plugged else 0.0
-        tx = px + (pw - size.width - bolt_w) / 2 + bolt_w
-        txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs)
+        tx = W - 4.0 - size.width
+        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
         if plugged:
-            cx, cy = tx - 5.0, py + ph / 2
+            cx, cy = tx - 7.0, H / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.3, cy + 4.8)); bolt.lineToPoint_(P(cx - 2.8, cy - 0.3))
-            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.3, cy - 4.8))
-            bolt.lineToPoint_(P(cx + 2.8, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
+            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
+            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
+            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
             bolt.closePath()
-            ink.setFill()
+            AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
             bolt.fill()
 
 
@@ -1503,9 +1528,13 @@ class NotchHost:
         self._panel.setCollectionBehavior_(AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
                                            | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary)
         self._box = NotchBox.alloc().init()
-        vc.view().layer().setCornerRadius_(NOTCH_BOT_R - 4)
+        self._clip = AppKit.NSView.alloc().init()          # reveals the page as the shape grows; the page itself never resizes
+        self._clip.setWantsLayer_(True)
+        self._clip.layer().setMasksToBounds_(True)
+        self._clip.layer().setCornerRadius_(NOTCH_BOT_R - 6)
         vc.view().setAutoresizingMask_(0)
-        self._box.addSubview_(vc.view())
+        self._clip.addSubview_(vc.view())
+        self._box.addSubview_(self._clip)
         self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
@@ -1575,11 +1604,19 @@ class NotchHost:
     def setContentSize_(self, size): pass
 
     def _layout(self, W, H):
-        """Content is centred and hangs from the bottom of the band; the battery sits in the band, a little in from the right."""
-        v = self._vc.view()
-        vw, vh = v.frame().size.width, v.frame().size.height
-        v.setFrameOrigin_(Foundation.NSMakePoint((W - vw) / 2, H - self._band - vh))
+        """Battery sits in the band, in from the right; the page is placed by _apply as the shape grows."""
         self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
+
+    def _apply(self, k):
+        box = self._box
+        box.progress = k
+        x0, y0, sw, sh, tr, br = box.geometry()
+        cw, ch = max(0.0, sw - 2 * tr), max(0.0, sh - self._band)
+        self._clip.setFrame_(Foundation.NSMakeRect(x0 + tr, y0, cw, ch))
+        v = self._vc.view()
+        v.setFrameOrigin_(Foundation.NSMakePoint((cw - v.frame().size.width) / 2, ch - v.frame().size.height))
+        self._battery.setAlphaValue_(max(0.0, min(1.0, (k - 0.55) / 0.35)))
+        box.setNeedsDisplay_(True)
 
     def refresh_battery(self):
         self._battery.set_info(read_battery())
@@ -1587,26 +1624,35 @@ class NotchHost:
     def _animate(self, opening, tok, done):
         import time as _t
         t0 = _t.time()
-        total = 0.30 if opening else 0.20
-        box, view, bat = self._box, self._vc.view(), self._battery
-        def tick(timer):
+        total = 0.36 if opening else 0.24
+        holder = {}
+        def step(_link):
             if tok != self._token:
-                timer.invalidate(); return
+                stop(); return
             u = min(1.0, (_t.time() - t0) / total)
             if opening:
-                k = 1 - (1 - u) ** 3                      # ease out: fast start, soft landing, no bounce
-                alpha = max(0.0, min(1.0, (k - 0.45) / 0.45))
+                k = 1 - (1 - u) ** 4                       # quartic ease out: quick start, long soft landing
             else:
-                k = 1 - (u * u * (3 - 2 * u))              # smoothstep back to the notch
-                alpha = max(0.0, 1.0 - u / 0.4)
-            box.progress = k
-            box.setNeedsDisplay_(True)
-            view.setAlphaValue_(alpha); bat.setAlphaValue_(alpha)
+                k = 1 - (u * u * u * (u * (6 * u - 15) + 10))   # smootherstep back into the notch
+            self._apply(k)
             if u >= 1.0:
-                timer.invalidate()
+                stop()
                 if done: done()
-        timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(1.0 / 120.0, True, tick)
-        Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
+        def stop():
+            link = holder.pop('link', None)
+            timer = holder.pop('timer', None)
+            if link is not None: link.invalidate()
+            if timer is not None: timer.invalidate()
+        self._ticker = Ticker.alloc().initWithBlock_(step)
+        # sync to the refresh rate of whichever display the panel is on
+        if hasattr(self._box, 'displayLinkWithTarget_selector_'):
+            link = self._box.displayLinkWithTarget_selector_(self._ticker, objc.selector(self._ticker.tick_, signature=b'v@:@'))
+            link.addToRunLoop_forMode_(Foundation.NSRunLoop.mainRunLoop(), Foundation.NSRunLoopCommonModes)
+            holder['link'] = link
+        else:
+            timer = Foundation.NSTimer.timerWithTimeInterval_repeats_block_(1.0 / 120.0, True, lambda t: step(None))
+            Foundation.NSRunLoop.mainRunLoop().addTimer_forMode_(timer, Foundation.NSRunLoopCommonModes)
+            holder['timer'] = timer
 
     def showRelativeToRect_ofView_preferredEdge_(self, rect, view, edge):
         win = view.window() if view is not None else None
@@ -1625,8 +1671,7 @@ class NotchHost:
         self._panel.setFrame_display_(Foundation.NSMakeRect(x + w / 2 - pw / 2, top - ph, pw, ph), False)   # notch_rect's x is already in screen coordinates
         self._layout(pw, ph)
         self.refresh_battery()
-        self._vc.view().setAlphaValue_(0.0)
-        self._battery.setAlphaValue_(0.0)
+        self._apply(0.0)
         self._panel.setAlphaValue_(1.0)
         self._panel.orderFrontRegardless()
         self._panel.makeKeyWindow()
