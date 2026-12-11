@@ -1625,19 +1625,19 @@ class BatteryView(AppKit.NSView):
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        pw, ph, cap = 34.0, 16.0, 2.0
+        pw, ph, cap = 27.0, 13.0, 1.5
         px = W - pw - cap - 4.0
         py = (H - ph) / 2
         if plugged:     fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
         elif pct <= 20: fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
         else:           fill = AppKit.NSColor.colorWithWhite_alpha_(0.94, 1.0)
-        body = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 5.0, 5.0)
+        body = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 4.0, 4.0)
         AppKit.NSColor.colorWithWhite_alpha_(0.20, 1.0).setFill()
         body.fill()
         fw = max(ph, pw * min(100, pct) / 100.0)
-        attrs_dark = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.8),
+        attrs_dark = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(9.5, 0.4),
                       AppKit.NSForegroundColorAttributeName: AppKit.NSColor.blackColor()}
-        attrs_light = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.8),
+        attrs_light = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(9.5, 0.4),
                        AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor()}
         txt = AppKit.NSString.stringWithString_(str(pct))
         size = txt.sizeWithAttributes_(attrs_dark)
@@ -1656,13 +1656,13 @@ class BatteryView(AppKit.NSView):
         AppKit.NSGraphicsContext.restoreGraphicsState()
         AppKit.NSColor.colorWithWhite_alpha_(0.55, 1.0).setFill()
         AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 3.0, cap, 6.0), 1.0, 1.0).fill()
+            Foundation.NSMakeRect(px + pw + 0.7, py + ph / 2 - 2.4, cap, 4.8), 0.8, 0.8).fill()
         if plugged:
-            cx, cy = px - 8.0, H / 2
+            cx, cy = px - 7.0, H / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
-            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
-            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
+            bolt.moveToPoint_(P(cx + 1.1, cy + 4.0)); bolt.lineToPoint_(P(cx - 2.4, cy - 0.2))
+            bolt.lineToPoint_(P(cx - 0.3, cy - 0.2)); bolt.lineToPoint_(P(cx - 1.1, cy - 4.0))
+            bolt.lineToPoint_(P(cx + 2.4, cy + 0.2)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.2))
             bolt.closePath()
             AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
             bolt.fill()
