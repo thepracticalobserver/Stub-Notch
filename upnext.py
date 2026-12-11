@@ -789,10 +789,6 @@ html.dark .tk.inv .tk-stub::after {
   font-size: 10px; font-weight: 700; color: #fff; line-height: 1;
 }
 .tk-dot.dk { color: #1F2A22; }
-#tip { position: fixed; z-index: 50; display: none; background: #1c1c1e; border: 0.5px solid #3a3a3c; border-radius: 10px; padding: 7px 10px; pointer-events: none; animation: tip-in 0.12s ease-out both; }
-#tip b { display: block; font-size: 12px; font-weight: 600; color: #fff; line-height: 1.3; }
-#tip span { display: block; margin-top: 2px; font: 500 10px var(--mono); color: #8e8e93; }
-@keyframes tip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .tk-emo { display: none; }
 @keyframes go-fwd  { from { opacity: 0; transform: translateX(18px); }  to { opacity: 1; transform: none; } }
 @keyframes go-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
@@ -952,33 +948,6 @@ document.addEventListener('contextmenu', function(e) {
   window.webkit.messageHandlers.join.postMessage('prefs:open');
 });
 
-// full title and time range when you rest on an event
-(function() {
-  var tip = null, timer = null;
-  function hide() { clearTimeout(timer); if (tip) tip.style.display = 'none'; }
-  document.addEventListener('mouseover', function(e) {
-    var t = e.target.closest ? e.target.closest('.tk') : null;
-    clearTimeout(timer);
-    if (!t || !t.dataset.t) { hide(); return; }
-    timer = setTimeout(function() {
-      if (!tip) { tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip); }
-      tip.innerHTML = '<b></b><span></span>';
-      tip.firstChild.textContent = t.dataset.t;
-      tip.lastChild.textContent = t.dataset.r;
-      tip.style.display = 'block';
-      var r = t.getBoundingClientRect();
-      tip.style.left = Math.max(4, r.left) + 'px';
-      tip.style.width = Math.min(r.width, window.innerWidth - r.left - 6) + 'px';
-      var h = tip.getBoundingClientRect().height;
-      var top = Math.min(r.top, window.innerHeight - h - 4);
-      tip.style.top = Math.max(2, top) + 'px';
-    }, 380);
-  });
-  document.addEventListener('mouseleave', hide);
-  document.addEventListener('wheel', hide, { passive: true });
-  document.addEventListener('click', hide);
-})();
-
 // swipe sideways with two fingers to change the day
 (function() {
   var acc = 0, lock = false, idle = null;
@@ -1048,114 +1017,6 @@ function initial(t) {
   var m = /[A-Za-z0-9]/.exec(t || '');
   return m ? m[0].toUpperCase() : '•';
 }
-function hhmm(iso) {
-  var d = new Date(iso);
-  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
-}
-function spoken(min) {
-  if (min < 60) return min + ' min';
-  var h = Math.round(min / 60 * 10) / 10;
-  return h + ' hr';
-}
-
-var rowIndex = 0;
-
-function nextHint(dateStr) {
-  var nx = null;
-  ALL_EVENTS.forEach(function(e){
-    if (e.date > dateStr && !(e.all_day && false)) {
-      if (!nx || e.date < nx.date || (e.date === nx.date && e.start_dt < nx.start_dt)) nx = e;
-    }
-  });
-  if (!nx) return '';
-  var p = nx.date.split('-');
-  var d = new Date(+p[0], +p[1]-1, +p[2]);
-  var lab = d.toLocaleDateString('en-US', {weekday:'short'}) + ' ' + d.getDate();
-  return '<span class="nx">Next: ' + lab + ' \u00B7 ' + esc(nx.title) + '</span>';
-}
-
-function renderEvents(dateStr) {
-  var tt = document.getElementById('hdr-title');
-  if (tt) {
-    var pp = dateStr.split('-');
-    tt.textContent = new Date(+pp[0], +pp[1]-1, +pp[2]).toLocaleDateString('en-US', {month:'long', day:'numeric'});
-  }
-  var pane = document.getElementById('events-pane');
-  if (!pane) return;
-  rowIndex = 0;
-
-  var evs = ALL_EVENTS.filter(function(e){ return e.date === dateStr; });
-
-  var lbl = (dateStr === TODAY_STR) ? 'Today' : (function(){
-    var p = dateStr.split('-');
-    var d = new Date(+p[0], +p[1]-1, +p[2]);
-    return d.toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
-  })();
-
-  if (evs.length === 0) {
-    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>' + (document.documentElement.classList.contains('wide') ? (dateStr === TODAY_STR ? 'Nothing today' : 'Nothing planned') : 'No events' + (dateStr === TODAY_STR ? ' today' : ' on ' + lbl)) + '</b><span class="std">Enjoy your free time!</span>' + nextHint(dateStr) + '</div>';
-    pane.scrollTop = 0;
-    return;
-  }
-
-  var isToday = (dateStr === TODAY_STR);
-  var html = isToday
-    ? '<div class="events-day-lbl today-lbl"><span class="today-pill">TODAY</span></div>'
-    : '<div class="events-day-lbl">' + lbl + '</div>';
-
-  var wide = document.documentElement.classList.contains('wide');
-  if (isToday && wide) {
-    // chronological, with the page scrolled so the first event that has not finished sits at the top
-    var nextW = null;
-    var anyNow = evs.some(function(e){ return e.status === 'now'; });
-    if (!anyNow) evs.forEach(function(e){ if (!nextW && (e.status === 'soon' || e.status === 'later')) nextW = e; });
-    var anchored = false;
-    evs.forEach(function(ev){
-      var mode = ev.status === 'now' ? 'now' : (ev === nextW ? 'next' : (ev.status === 'past' ? 'past' : ''));
-      var row = evRow(ev, mode);
-      if (!anchored && ev.status !== 'past') { row = row.replace('<div class="row', '<div id="upcoming-anchor" class="row'); anchored = true; }
-      html += row;
-    });
-  } else if (isToday) {
-    var SEC_NAMES = { now: 'In progress', soon: 'Starting soon', later: 'Later today', past: 'Earlier' };
-    var ORDER = ['now','soon','later','past'];
-    var groups = {};
-    evs.forEach(function(ev){ (groups[ev.status] = groups[ev.status]||[]).push(ev); });
-
-    // the next ticket to start is drawn inverted, like Stub's "Next" ticket
-    var nextEv = null;
-    if (!groups['now']) {
-      ['soon','later'].forEach(function(s){ if (!nextEv && groups[s] && groups[s].length) nextEv = groups[s][0]; });
-    }
-
-    var n = 0, anchorSet = false;
-    ORDER.forEach(function(sec){
-      if (!groups[sec] || !groups[sec].length) return;
-      n++;
-      var anchorId = (!anchorSet && sec !== 'past') ? ' id="upcoming-anchor"' : '';
-      if (anchorId) anchorSet = true;
-      html += '<div class="sec"'+anchorId+'>' + String(n).padStart(2,'0') + ' · ' + SEC_NAMES[sec] + '</div>';
-      groups[sec].forEach(function(ev){
-        var mode = sec === 'now' ? 'now' : (ev === nextEv ? 'next' : (sec === 'past' ? 'past' : ''));
-        html += evRow(ev, mode);
-      });
-    });
-  } else {
-    evs.forEach(function(ev){ html += evRow(ev, ''); });
-  }
-
-  pane.innerHTML = html;
-  var an = document.getElementById('upcoming-anchor');
-  if (wide && isToday && an) {
-    var top = an.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
-    pane.scrollTop = Math.max(0, top - 39);
-  } else {
-    pane.scrollTop = 0;
-  }
-}
-
-function hhmm(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
-
 function evRow(ev, mode) {
   var zoomLink = (ev.join_link && ev.join_link.indexOf('zoom.us') >= 0) ? ev.join_link : '';   // only Zoom is joined from here
   var inv = (mode === 'now' || mode === 'next');
@@ -1189,7 +1050,7 @@ function evRow(ev, mode) {
   var i = Math.min(rowIndex++, 8);
   return '<div class="row'+(inv ? ' hi' : '')+(mode === 'past' ? ' past' : '')+'" style="--i:'+i+';--c:'+ev.color+'">'
     + '<div class="rail"><i></i></div>'
-    + '<div class="'+cls+'"'+onclick+onctx+' data-t="'+esc(ev.title).replace(/"/g,'&quot;')+'" data-r="'+hhmm(ev.start_dt)+(ev.all_day || ev.reminder ? '' : ' \u2013 '+hhmm(ev.end_dt))+'">'
+    + '<div class="'+cls+'"'+onclick+onctx+'>'
     + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+(ev.reminder ? 'R' : initial(ev.title))+'</span><span class="tk-emo">'+emojiFor(ev.title, ev.reminder ? '\uD83D\uDD14' : null)+'</span>'
     + '<span class="tk-time"'+(ev.all_day ? ' style="font-size:8px"' : '')+'>'+stubTime+'</span></div>'
     + '<div class="tk-body"><span class="tk-title">'+esc(ev.title)+'</span>'
