@@ -852,12 +852,11 @@ html.wide .tk-stub { width: auto; flex-direction: row; gap: 7px; padding: 0 0 0 
 html.wide .tk-stub .tk-dot { display: none; }
 html.wide .tk-emo { display: inline; font-size: 13px; line-height: 1; }
 html.wide .tk-time { font-size: 10px; opacity: 0.6; }
-html.wide .tk-body { padding: 6px 10px 6px 8px; gap: 1px; }
+html.wide .tk-body { padding: 0 10px 0 8px; gap: 0; justify-content: center; }
 html.wide .tk-title { font-size: 12px; font-weight: 600; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
-html.wide .tk { min-height: 30px; }
-html.wide .tk-stub { align-self: flex-start; padding-top: 8px; }
+html.wide .tk { height: 40px; min-height: 40px; }
+html.wide .tk-stub { align-self: center; padding-top: 0; }
 html.wide .tk-foot { display: none; }
-html.wide .tk.inv .tk-foot { display: block; }
 html.wide .tk-bar { display: none; }
 html.wide .tk-arrow { padding-right: 9px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; }
