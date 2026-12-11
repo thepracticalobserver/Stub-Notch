@@ -1701,17 +1701,18 @@ class ChargeView(AppKit.NSView):
         ear = (W - self.nw) / 2
         # battery on the left
         cx = ear / 2
-        bw, bh = 28.0, 14.0
+        SC = 0.82        # overall size of the icon and the percent
+        bw, bh = 28.0 * SC, 14.0 * SC
         cy = H - self.nh / 2
         bx, by = cx - bw / 2 - 1, round(cy - bh / 2)
         green = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a)   # vivid, flat green like the system charging icon
-        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5, 3.5)
+        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5 * SC, 3.5 * SC)
         outline.setLineWidth_(1.0)
         AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setStroke()
         outline.stroke()
         AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + bw + 0.6, by + bh / 2 - 2.0, 1.5, 4.0), 0.7, 0.7).fill()
-        inset = 1.8
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + bw + 0.6, by + bh / 2 - 2.0 * SC, 1.5 * SC, 4.0 * SC), 0.7, 0.7).fill()
+        inset = 1.8 * SC
         iw, ih = bw - 2 * inset, bh - 2 * inset
         fw = max(ih, iw * min(100, max(0, self.pct)) / 100.0)
         inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + inset, by + inset, fw, ih), 2.0, 2.0)
@@ -1733,11 +1734,11 @@ class ChargeView(AppKit.NSView):
         pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
         bolt = AppKit.NSBezierPath.bezierPath()
         for n, (dx, dy) in enumerate(pts):
-            pt = P(mx + dx, my + dy)
+            pt = P(mx + dx * SC, my + dy * SC)
             bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
         bolt.closePath()
         bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
-        bolt.setLineWidth_(3.6)
+        bolt.setLineWidth_(3.6 * SC)
         AppKit.NSColor.colorWithWhite_alpha_(0.0, a).setStroke()
         bolt.stroke()
         AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
@@ -1747,7 +1748,7 @@ class ChargeView(AppKit.NSView):
         bolt.stroke()
         # percent on the right
         txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0 * SC, 0.45),
                  AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
         size = txt.sizeWithAttributes_(attrs)
         rx = W - ear / 2
@@ -1756,7 +1757,7 @@ class ChargeView(AppKit.NSView):
 
 class ChargePill:
     """Briefly widens the notch when the charger is connected."""
-    EAR = 84.0
+    EAR = 72.0
     EXPAND, HOLD, COLLAPSE = 0.38, 2.3, 0.32   # 3.0 s in all
 
     def __init__(self, host):
@@ -2066,6 +2067,7 @@ class NotchHost:
         self._last_pct = b[0] if b else 0
         self._charge = ChargePill(self)
         self._power_watch = watch_power(self._power_changed)
+        self._power_poll = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(20.0, True, lambda _t: self._power_changed())
 
     def _animate(self, opening, tok, done):
         import time as _t
