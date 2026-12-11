@@ -493,7 +493,7 @@ body {
 .hdr {
   flex-shrink: 0;
   margin: 0 14px 12px;
-  padding: 14px 0 8px;
+  padding: 14px 0 6px;
   border-bottom: 2.5px solid var(--text);
 }
 .hdr-greeting {
@@ -931,8 +931,7 @@ def generate_html(events, mode=None):
 <style>{CSS}</style>
 </head><body>
 <div class="hdr">
-  <div class="hdr-greeting">{_esc(greet)}, <strong>{_esc(name)}!</strong></div>
-  <div class="hdr-meta">{date_str}</div>
+  <div class="hdr-greeting">{date_str}</div>
 </div>
 {cal_html}
 <div class="events-pane" id="events-pane"></div>
