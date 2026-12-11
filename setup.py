@@ -20,6 +20,8 @@ OPTIONS = {
             "UpNext shows your due reminders next to your events.",
         "NSRemindersFullAccessUsageDescription":
             "UpNext shows your due reminders next to your events.",
+        "NSAppleEventsUsageDescription":
+            "UpNext opens the Calendar app on the day of the event you click.",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© 2026 James Joice. All rights reserved.",

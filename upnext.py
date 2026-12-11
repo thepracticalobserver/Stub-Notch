@@ -1108,9 +1108,11 @@ function renderEvents(dateStr) {
 
 function evRow(ev, mode) {
   var inv = (mode === 'now' || mode === 'next');
-  var cls = 'tk' + (inv ? ' inv' : '') + (ev.accepted ? '' : ' pending') + (ev.join_link ? ' clickable' : '');
-  var onclick = ev.join_link
-    ? ' onclick="window.webkit.messageHandlers.join.postMessage(\''+ev.join_link+'\')"' : '';
+  var cls = 'tk' + (inv ? ' inv' : '') + (ev.accepted ? '' : ' pending') + ' clickable';
+  var openMsg = ev.join_link ? ev.join_link
+    : (ev.reminder ? 'x-apple-reminderkit://'
+    : 'caldate:' + ev.start_dt);
+  var onclick = ' onclick="window.webkit.messageHandlers.join.postMessage(\''+openMsg+'\')"';
   var dateParts = ev.date.split('-');
   var gcalUrl = 'https://calendar.google.com/calendar/r/day/'+dateParts[0]+'/'+parseInt(dateParts[1])+'/'+parseInt(dateParts[2]);
   var ctxMsg = ev.join_link ? 'copy:'+ev.join_link : 'prefs:open';
@@ -1299,9 +1301,40 @@ def _zoom_native_url(https_url):
     return native
 
 
+def open_in_calendar(iso):
+    """Show the Calendar app on the day and time of an event."""
+    try:
+        dt = datetime.datetime.fromisoformat(iso)
+        script = (
+            'tell application "Calendar"\n'
+            '  activate\n'
+            '  set d to current date\n'
+            '  set day of d to 1\n'
+            f'  set year of d to {dt.year}\n'
+            f'  set month of d to {dt.month}\n'
+            f'  set day of d to {dt.day}\n'
+            f'  set time of d to {dt.hour * 3600 + dt.minute * 60}\n'
+            '  switch view to day view\n'
+            '  view calendar at d\n'
+            'end tell')
+        AppKit.NSAppleScript.alloc().initWithSource_(script).executeAndReturnError_(None)
+    except Exception:
+        pass
+
+
 class JoinHandler(AppKit.NSObject):
     def userContentController_didReceiveScriptMessage_(self, uc, msg):
         url_str = str(msg.body())
+        if url_str.startswith("caldate:") or url_str.startswith("x-apple-reminderkit:"):
+            if url_str.startswith("caldate:"):
+                open_in_calendar(url_str[8:])
+            else:
+                AppKit.NSWorkspace.sharedWorkspace().openURL_(Foundation.NSURL.URLWithString_(url_str))
+            try:
+                AppKit.NSApp.delegate()._pop.performClose_(None)
+            except Exception:
+                pass
+            return
         if url_str == "prefs:open":
             AppKit.NSApp.delegate().menuPrefs_(None)
             return
