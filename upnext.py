@@ -702,12 +702,14 @@ html.dark .tk.inv .tk-stub::after {
 
 .sep { height: 0; margin: 0; }
 .empty-msg {
-  padding: 18px 16px;
+  padding: 22px 16px;
   text-align: center;
   color: var(--sub);
-  font-family: var(--mono);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
   font-size: 11px;
 }
+.empty-msg b { color: var(--text); font-size: 13px; font-weight: 600; }
+.empty-ic { font-size: 22px; opacity: 0.7; margin-bottom: 4px; }
 
 
 /* ── wide notch layout: date + week strip on the left, tickets on the right ── */
@@ -847,7 +849,7 @@ function renderEvents(dateStr) {
   })();
 
   if (evs.length === 0) {
-    pane.innerHTML = '<div class="empty-msg">No events on ' + lbl + '</div>';
+    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>No events ' + (dateStr === TODAY_STR ? 'today' : 'on ' + lbl) + '</b><span>Enjoy your free time!</span></div>';
     pane.scrollTop = 0;
     return;
   }
@@ -1313,55 +1315,51 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
+        """Atoll style: a filled pill (green while charging) with the percent inside and a small cap."""
         if not self._info:
             return
         pct, charging = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
-        bw, bh = 24.0, 11.5
-        bx = W - bw - 4.0
-        by = (H - bh) / 2
-        white = AppKit.NSColor.whiteColor()
-        # shell
-        shell = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(bx, by, bw, bh), 3.2, 3.2)
-        white.colorWithAlphaComponent_(0.55).setStroke()
-        shell.setLineWidth_(1.0)
-        shell.stroke()
+        pw, ph = 40.0, 18.0
+        cap_w = 2.5
+        px = W - pw - cap_w - 3.0
+        py = (H - ph) / 2
+        P = Foundation.NSMakePoint
+        if charging:    col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0); ink = AppKit.NSColor.blackColor()
+        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.32, 0.28, 1.0); ink = AppKit.NSColor.blackColor()
+        else:           col = AppKit.NSColor.colorWithWhite_alpha_(0.92, 1.0);                          ink = AppKit.NSColor.blackColor()
+        # dark track, then the level on top of it
+        track = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 5.5, 5.5)
+        AppKit.NSColor.colorWithWhite_alpha_(0.25, 1.0).setFill()
+        track.fill()
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        track.addClip()
+        col.setFill()
+        AppKit.NSBezierPath.fillRect_(Foundation.NSMakeRect(px, py, max(6.0, pw * min(100, pct) / 100.0), ph))
+        AppKit.NSGraphicsContext.restoreGraphicsState()
         # cap
         cap = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(bx + bw + 0.8, by + bh / 2 - 2.0, 1.8, 4.0), 0.9, 0.9)
-        white.colorWithAlphaComponent_(0.55).setFill()
+            Foundation.NSMakeRect(px + pw + 1.0, py + ph / 2 - 3.0, cap_w, 6.0), 1.2, 1.2)
+        AppKit.NSColor.colorWithWhite_alpha_(0.45, 1.0).setFill()
         cap.fill()
-        # level
-        if charging:   col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.20, 0.78, 0.35, 1.0)
-        elif pct <= 20: col = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.27, 0.23, 1.0)
-        else:           col = white
-        fw = max(2.0, (bw - 3.0) * min(100, pct) / 100.0)
-        fill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-            Foundation.NSMakeRect(bx + 1.5, by + 1.5, fw, bh - 3.0), 1.8, 1.8)
-        col.setFill()
-        fill.fill()
-        # bolt
+        # percent, with a small bolt when charging
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(11.5, 0.62),
+                 AppKit.NSForegroundColorAttributeName: ink}
+        txt = AppKit.NSString.stringWithString_(str(pct))
+        size = txt.sizeWithAttributes_(attrs)
+        bolt_w = 7.0 if charging else 0.0
+        tx = px + (pw - size.width - bolt_w) / 2
+        txt.drawAtPoint_withAttributes_(P(tx, py + (ph - size.height) / 2), attrs)
         if charging:
-            cx, cy = bx + bw / 2, by + bh / 2
+            cx, cy = tx + size.width + 4.5, py + ph / 2
             bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(Foundation.NSMakePoint(cx + 1.2, cy + 4.2))
-            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 2.6, cy - 0.4))
-            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 0.2, cy - 0.4))
-            bolt.lineToPoint_(Foundation.NSMakePoint(cx - 1.2, cy - 4.2))
-            bolt.lineToPoint_(Foundation.NSMakePoint(cx + 2.6, cy + 0.4))
-            bolt.lineToPoint_(Foundation.NSMakePoint(cx + 0.2, cy + 0.4))
+            bolt.moveToPoint_(P(cx + 1.4, cy + 4.6)); bolt.lineToPoint_(P(cx - 2.6, cy - 0.3))
+            bolt.lineToPoint_(P(cx - 0.3, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 4.6))
+            bolt.lineToPoint_(P(cx + 2.6, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.3, cy + 0.3))
             bolt.closePath()
-            AppKit.NSColor.blackColor().colorWithAlphaComponent_(0.85).setFill()
+            ink.setFill()
             bolt.fill()
-        # percent
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(12.0, 0.4),
-                 AppKit.NSForegroundColorAttributeName: white}
-        txt = f"{pct}%"
-        size = AppKit.NSString.stringWithString_(txt).sizeWithAttributes_(attrs)
-        AppKit.NSString.stringWithString_(txt).drawAtPoint_withAttributes_(
-            Foundation.NSMakePoint(bx - 6.0 - size.width, (H - size.height) / 2), attrs)
 
 
 class Hotspot(AppKit.NSView):
