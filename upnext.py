@@ -1270,7 +1270,7 @@ body::-webkit-scrollbar {{ display: none; }}
 .hint {{ margin-top: 10px; text-align: center; font: 10px ui-monospace, 'SF Mono', Menlo, monospace; color: #6d6d72; }}
 </style>
 </head><body>
-<div class="head"><b>Preferences</b><span>UpNext</span></div>
+<div class="head"><b>Preferences</b><span>Stub</span></div>
 {cal_section}
 <div class="sec">Show</div>
 <div class="card">
@@ -1282,7 +1282,7 @@ body::-webkit-scrollbar {{ display: none; }}
   <div class="row" onclick="tg(this,'login:toggle')"><span class="name">Launch at login</span>{sw(login_enabled())}</div>
   <div class="row" onclick="tg(this,'haptics:toggle')"><span class="name">Haptic feedback</span>{sw(load_haptics())}</div>
 </div>
-<div class="quit" onclick="post('quit')">Quit UpNext</div>
+<div class="quit" onclick="post('quit')">Quit Stub</div>
 <div class="hint">Hover the notch to open</div>
 <script>
 function post(m) {{ window.webkit.messageHandlers.action.postMessage(m); }}
@@ -2169,7 +2169,7 @@ class HuddleDelegate(AppKit.NSObject):
             "Get Info",       objc.selector(self.menuGetInfo_,  signature=b'v@:@'), "")
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
         quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Quit UpNext",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
+            "Quit Stub",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
         for item in [prefsItem, refreshItem, infoItem, quitItem]:
             item.setTarget_(self)
             item.setEnabled_(True)
@@ -2240,7 +2240,7 @@ class HuddleDelegate(AppKit.NSObject):
     def menuGetInfo_(self, sender):
         AppKit.NSApp.activateIgnoringOtherApps_(True)
         alert = AppKit.NSAlert.alloc().init()
-        alert.setMessageText_("UpNext")
+        alert.setMessageText_("Stub")
         alert.setInformativeText_("Version 3.3\n© 2026 James Joice. All rights reserved.")
         alert.addButtonWithTitle_("OK")
         alert.runModal()
