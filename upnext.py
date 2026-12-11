@@ -1639,7 +1639,7 @@ class NotchHost:
         self._box.notch_w = w
         self._box.band = band
         self._box.progress = 0.0
-        self._panel.setFrame_display_(Foundation.NSMakeRect(f.origin.x + x + w / 2 - pw / 2, top - ph, pw, ph), False)
+        self._panel.setFrame_display_(Foundation.NSMakeRect(x + w / 2 - pw / 2, top - ph, pw, ph), False)   # notch_rect's x is already in screen coordinates
         self._layout(pw, ph)
         self.refresh_battery()
         self._vc.view().setAlphaValue_(0.0)
@@ -1649,6 +1649,7 @@ class NotchHost:
         self._panel.makeKeyWindow()
         self._shown = True
         self._animate(True, self._token, None)
+        self._start_auto_hide()
 
         def outside(ev):
             pt = AppKit.NSEvent.mouseLocation()
@@ -1658,7 +1659,27 @@ class NotchHost:
         self._monitor = AppKit.NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(
             AppKit.NSEventMaskLeftMouseDown | AppKit.NSEventMaskRightMouseDown, outside)
 
+    AUTO_HIDE = 5.0   # seconds with the pointer away from the panel before it closes itself
+
+    def _start_auto_hide(self):
+        import time as _t
+        if getattr(self, '_idle', None) is not None:
+            self._idle.invalidate()
+        last = [_t.time()]
+        def check(timer):
+            if not self._shown:
+                timer.invalidate(); self._idle = None; return
+            pt = AppKit.NSEvent.mouseLocation()
+            if Foundation.NSPointInRect(pt, self._panel.frame()) or self._hot_under_pointer() is not None:
+                last[0] = _t.time()            # still being used: keep it open
+            elif _t.time() - last[0] >= self.AUTO_HIDE:
+                timer.invalidate(); self._idle = None
+                self.performClose_(None)
+        self._idle = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.25, True, check)
+
     def performClose_(self, sender):
+        if getattr(self, '_idle', None) is not None:
+            self._idle.invalidate(); self._idle = None
         if self._monitor is not None:
             AppKit.NSEvent.removeMonitor_(self._monitor)
             self._monitor = None
