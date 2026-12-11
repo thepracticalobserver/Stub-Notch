@@ -1951,7 +1951,7 @@ class HuddleDelegate(AppKit.NSObject):
     def _countdown_label(self):
         now = datetime.datetime.now()
         today_str = now.date().isoformat()
-        upcoming = [e for e in self._events if e['date'] == today_str and e.get('has_others', False)]
+        upcoming = [e for e in self._events if e['date'] == today_str and not e.get('all_day') and not e.get('reminder')]
         if not upcoming:
             return None
         upcoming.sort(key=lambda e: e['start_dt'])
