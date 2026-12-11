@@ -775,6 +775,7 @@ html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
 html.wide .empty-msg { padding: 2px 0 0; gap: 2px; }
 html.wide .empty-ic { display: none; }
+html.wide .empty-msg .long { display: none; }
 html.wide .empty-msg b { font-size: 12px; white-space: nowrap; }
 html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
@@ -933,7 +934,7 @@ function renderEvents(dateStr) {
   })();
 
   if (evs.length === 0) {
-    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>No events ' + (dateStr === TODAY_STR ? 'today' : 'on ' + lbl) + '</b><span>Enjoy your free time!</span></div>';
+    pane.innerHTML = '<div class="empty-msg"><div class="empty-ic">\u25A6</div><b>No events' + (dateStr === TODAY_STR ? ' today' : '<span class="long"> on ' + lbl + '</span>') + '</b><span>Enjoy your free time!</span></div>';
     pane.scrollTop = 0;
     return;
   }
