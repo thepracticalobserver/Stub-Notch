@@ -808,6 +808,8 @@ html.wide .tk.inv .tk-foot { display: block; }
 html.wide .tk-bar { display: none; }
 html.wide .tk-arrow { padding-right: 9px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; }
+html.wide .sd-dots .tk-dot { background: var(--sub) !important; opacity: 0.85; }
+html.wide .sd.sel .sd-dots .tk-dot, html.wide .sd.today .sd-dots .tk-dot { background: var(--text) !important; }
 
 /* ── footer ── */
 .footer { flex-shrink: 0; border-top: 1px solid var(--line); }
