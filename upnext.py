@@ -165,6 +165,10 @@ def fetch_reminders(store, y0, m0, y1, m1):
 
 def fetch_month_events(store):
     """Fetch prev, current, and next month events for navigation."""
+    try:
+        store.refreshSourcesIfNecessary()
+    except Exception:
+        pass
     now  = datetime.datetime.now()
     y, m = now.year, now.month
     months = []
