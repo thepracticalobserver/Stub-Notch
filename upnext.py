@@ -1398,11 +1398,15 @@ class Hotspot(AppKit.NSView):
             AppKit.NSTrackingMouseEnteredAndExited | AppKit.NSTrackingActiveAlways | AppKit.NSTrackingInVisibleRect,
             self, None)
         self.addTrackingArea_(ta)
+    _armed = True   # after a close, the pointer must leave the notch before hover can open it again
     def mouseEntered_(self, event):
         self._cancel_dwell()
+        if not self._armed:
+            return
         self._dwell = AppKit.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
             self.DWELL, self, objc.selector(self.dwellFired_, signature=b'v@:@'), None, False)
     def mouseExited_(self, event):
+        self._armed = True
         self._cancel_dwell()
     @objc.python_method
     def _cancel_dwell(self):
@@ -1559,6 +1563,8 @@ class NotchHost:
         if not self._shown:
             return
         self._shown = False
+        self._button._armed = False
+        self._button._cancel_dwell()
         self._token += 1
         tok = self._token
         sc = notch_screen()
