@@ -39,11 +39,39 @@ def to_ns(dt):
 
 # ── EventKit ───────────────────────────────────────────────────────────────────
 
+HIDDEN_CALS_KEY = "UpNextHiddenCalendars"
+
+def load_hidden_cals():
+    v = Foundation.NSUserDefaults.standardUserDefaults().arrayForKey_(HIDDEN_CALS_KEY)
+    return set(str(x) for x in (v or []))
+
+def toggle_calendar(cal_id):
+    hidden = load_hidden_cals()
+    hidden.symmetric_difference_update({cal_id})
+    Foundation.NSUserDefaults.standardUserDefaults().setObject_forKey_(sorted(hidden), HIDDEN_CALS_KEY)
+
+def visible_calendars(store):
+    hidden = load_hidden_cals()
+    return [c for c in (store.calendarsForEntityType_(EventKit.EKEntityTypeEvent) or [])
+            if str(c.calendarIdentifier()) not in hidden]
+
+def calendar_choices(store):
+    """(id, title, css colour, source title) for every event calendar, grouped by source."""
+    out = []
+    for c in (store.calendarsForEntityType_(EventKit.EKEntityTypeEvent) or []):
+        col = c.color(); css = "#888"
+        if col:
+            css = "rgb(%d,%d,%d)" % (int(col.redComponent()*255), int(col.greenComponent()*255), int(col.blueComponent()*255))
+        src = c.source().title() if c.source() else ""
+        out.append((str(c.calendarIdentifier()), str(c.title()), css, str(src)))
+    out.sort(key=lambda x: (x[3].lower(), x[1].lower()))
+    return out
+
 def _fetch_single_month(store, year, month):
     last_day = calendar.monthrange(year, month)[1]
     sod = datetime.datetime(year, month, 1, 0, 0, 0)
     eod = datetime.datetime(year, month, last_day, 23, 59, 59)
-    cals = store.calendarsForEntityType_(EventKit.EKEntityTypeEvent)
+    cals = visible_calendars(store)
     pred = store.predicateForEventsWithStartDate_endDate_calendars_(
         to_ns(sod), to_ns(eod), cals)
     raw = store.eventsMatchingPredicate_(pred) or []
@@ -127,7 +155,7 @@ def fetch_year_counts(store):
     end   = datetime.datetime(year, 12, 31, 23, 59, 59)
     ns_start = Foundation.NSDate.dateWithTimeIntervalSince1970_(start.timestamp())
     ns_end   = Foundation.NSDate.dateWithTimeIntervalSince1970_(end.timestamp())
-    pred   = store.predicateForEventsWithStartDate_endDate_calendars_(ns_start, ns_end, None)
+    pred   = store.predicateForEventsWithStartDate_endDate_calendars_(ns_start, ns_end, visible_calendars(store))
     events = store.eventsMatchingPredicate_(pred) or []
     counts = {}
     for ev in events:
@@ -940,7 +968,7 @@ def generate_html(events, mode=None):
 </body></html>"""
 
 
-def generate_prefs_html(current_mode):
+def generate_prefs_html(current_mode, cals=None):
     bc = body_class(current_mode)
     cur_accent = load_accent_color()
     def chk(m): return ' on' if current_mode == m else ''
@@ -956,6 +984,18 @@ def generate_prefs_html(current_mode):
                 swatch('green','#34C759') + swatch('yellow','#FFD60A'))
     pa = ACCENT_COLORS[cur_accent]
     p_accent_style = '' if cur_accent == 'fern' else f'style="--accent:{pa}"'
+    hidden = load_hidden_cals()
+    cal_rows = ''
+    last_src = None
+    for cid, ctitle, ccolor, csrc in (cals or []):
+        if csrc != last_src:
+            cal_rows += f'<div class="cal-src">{_esc(csrc)}</div>'
+            last_src = csrc
+        on = ' on' if cid not in hidden else ''
+        cal_rows += (f'<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage(\'cal:{cid}\')">'
+                     f'<span class="mode-check{on}" style="--chk:{ccolor}"></span>'
+                     f'<span class="cal-name">{_esc(ctitle)}</span></div>')
+    cal_section = ('<div class="prefs-title" style="margin-top:4px">Calendars</div>' + cal_rows) if cal_rows else ''
     allday_on = load_show_allday()
     allday_chk = ' on' if allday_on else ''
     cur_font = load_pill_font()
@@ -968,11 +1008,16 @@ def generate_prefs_html(current_mode):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{CSS}
 .accent-row {{ display:flex; align-items:center; gap:10px; padding:8px 14px; }}
+.cal-src {{ padding:4px 14px 2px; font-family:var(--mono); font-size:9px; color:var(--sub); letter-spacing:0.4px; }}
+.cal-name {{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }}
+.mode-check[style*="--chk"].on {{ border-color:var(--chk); background:var(--chk); box-shadow:inset 0 0 0 3px var(--bg); }}
+html, body {{ height:100%; }} body {{ display:block; overflow-y:auto; padding-bottom:8px; }}
 .accent-swatch {{ width:22px; height:22px; border-radius:50%; cursor:pointer;
   outline-offset:2px; flex-shrink:0; }}
 </style>
 </head><body>
-<div class="prefs-title">Appearance</div>
+{cal_section}
+<div class="prefs-title" style="margin-top:4px">Appearance</div>
 {row('system','System')}
 {row('light','Light')}
 {row('dark','Black (AMOLED)')}
@@ -991,8 +1036,8 @@ def generate_prefs_html(current_mode):
 </body></html>"""
 
 
-PREFS_W   = 180
-PREFS_H   = 28 + 3 * 34 + 28 + 46 + 28 + 2 * 34 + 28 + 2 * 34  # events(allday+lightpill) + pill font
+PREFS_W   = 200
+PREFS_H   = 430
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
 
@@ -1131,6 +1176,12 @@ class PrefsActionHandler(AppKit.NSObject):
                 save_accent_color(name)
                 self._delegate.applyAppearance_(load_appearance_mode())
                 self._delegate.refreshPrefsPanel()
+        elif payload.startswith("cal:"):
+            toggle_calendar(payload[4:])
+            if self._delegate._store:
+                self._delegate._events = fetch_month_events(self._delegate._store)
+            self._delegate.applyAppearance_(load_appearance_mode())
+            self._delegate.refreshPrefsPanel()
         elif payload == "allday:toggle":
             save_show_allday(not load_show_allday())
             self._delegate.applyAppearance_(load_appearance_mode())
@@ -1267,7 +1318,8 @@ class HuddleDelegate(AppKit.NSObject):
     def refreshPrefsPanel(self):
         if self._prefs_wv is None:
             return
-        html = generate_prefs_html(load_appearance_mode())
+        cals = calendar_choices(self._store) if self._store else []
+        html = generate_prefs_html(load_appearance_mode(), cals)
         self._prefs_wv.loadHTMLString_baseURL_(html, None)
 
     def togglePopover_(self, sender):
