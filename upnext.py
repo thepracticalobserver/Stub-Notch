@@ -922,6 +922,11 @@ function spoken(min) {
 var rowIndex = 0;
 
 function renderEvents(dateStr) {
+  var tt = document.getElementById('hdr-title');
+  if (tt) {
+    var pp = dateStr.split('-');
+    tt.textContent = new Date(+pp[0], +pp[1]-1, +pp[2]).toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
+  }
   var pane = document.getElementById('events-pane');
   if (!pane) return;
   rowIndex = 0;
@@ -1062,7 +1067,7 @@ def generate_html(events, mode=None):
 </head><body>
 <div class="left">
 <div class="hdr">
-  <div class="hdr-greeting">{date_str}</div>
+  <div class="hdr-greeting" id="hdr-title">{date_str}</div>
 </div>
 {cal_html}
 </div>
