@@ -125,6 +125,44 @@ def _fetch_single_month(store, year, month):
         })
     return events
 
+REMINDER_GREEN = "rgb(46,107,62)"   # the phone gives every reminder this forest green
+
+def fetch_reminders(store, y0, m0, y1, m1):
+    """Incomplete Apple Reminders with a due date between the start of (y0, m0) and the end of (y1, m1)."""
+    try:
+        if int(EventKit.EKEventStore.authorizationStatusForEntityType_(EventKit.EKEntityTypeReminder)) != 3:
+            return []
+    except Exception:
+        return []
+    import threading
+    last = calendar.monthrange(y1, m1)[1]
+    start = Foundation.NSDate.dateWithTimeIntervalSince1970_(datetime.datetime(y0, m0, 1).timestamp())
+    end   = Foundation.NSDate.dateWithTimeIntervalSince1970_(datetime.datetime(y1, m1, last, 23, 59, 59).timestamp())
+    pred  = store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(start, end, None)
+    out, done = [], threading.Event()
+    def cb(reminders):
+        try:
+            for r in (reminders or []):
+                dc = r.dueDateComponents()
+                if dc is None or dc.year() == Foundation.NSDateComponentUndefined:
+                    continue
+                has_time = dc.hour() != Foundation.NSDateComponentUndefined
+                hh = int(dc.hour()) if has_time else 0
+                mm = int(dc.minute()) if has_time and dc.minute() != Foundation.NSDateComponentUndefined else 0
+                due = datetime.datetime(int(dc.year()), int(dc.month()), int(dc.day()), hh, mm)
+                out.append({
+                    "date": due.strftime("%Y-%m-%d"), "title": str(r.title() or "Reminder"),
+                    "start": due.strftime("%-I:%M %p") if has_time else "", "end": "",
+                    "start_dt": due.isoformat(), "end_dt": due.isoformat(),
+                    "color": REMINDER_GREEN, "join_link": "", "accepted": True, "has_others": False,
+                    "all_day": not has_time, "reminder": True,
+                })
+        finally:
+            done.set()
+    store.fetchRemindersMatchingPredicate_completion_(pred, cb)
+    done.wait(3.0)
+    return out
+
 def fetch_month_events(store):
     """Fetch prev, current, and next month events for navigation."""
     now  = datetime.datetime.now()
@@ -146,6 +184,8 @@ def fetch_month_events(store):
             if key not in seen:
                 seen.add(key)
                 all_events.append(ev)
+    if load_show_reminders():
+        all_events.extend(fetch_reminders(store, months[0][0], months[0][1], months[2][0], months[2][1]))
     all_events.sort(key=lambda e: e["start_dt"])
     return all_events
 
@@ -319,9 +359,17 @@ def make_menubar_icon(day):
 # ── appearance ─────────────────────────────────────────────────────────────────
 
 APPEARANCE_KEY = "UpNextAppearanceBlack"
+REMINDERS_KEY   = "UpNextShowReminders"
 ALLDAY_KEY      = "UpNextShowAllDay"
 PILL_FONT_KEY   = "UpNextPillFont"
 PILL_STYLE_KEY  = "UpNextPillStyle"
+
+def load_show_reminders():
+    v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(REMINDERS_KEY)
+    return True if v is None else bool(v)
+
+def save_show_reminders(val):
+    Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(val, REMINDERS_KEY)
 
 def load_show_allday():
     v = Foundation.NSUserDefaults.standardUserDefaults().objectForKey_(ALLDAY_KEY)
@@ -660,9 +708,6 @@ body {
 .tk.clickable { cursor: pointer; }
 .tk.clickable:active { transform: scale(0.97); }
 .tk.clickable:hover { border-color: var(--outline); }
-.tk.pending {
-  background-image: repeating-linear-gradient(45deg, transparent 0 3px, rgba(128,128,128,0.14) 3px 5px);
-}
 .tk.inv { background: var(--text); border-color: var(--text); color: var(--bg); }
 .tk-stub {
   position: relative;
@@ -736,7 +781,6 @@ html.wide .tk::before { top: -4.5px; }
 html.wide .tk::after { bottom: -4.5px; }
 html.wide .tk-stub::after { top: 6px; bottom: 6px; }
 html.wide .tk.inv { background: var(--text); border-color: var(--text); }
-html.wide .tk.pending { background-image: none; opacity: 0.6; }
 html.wide .tk-stub { width: var(--stub); flex-direction: column; gap: 2px; padding: 5px 0; }
 html.wide .tk-stub .tk-dot { display: none; }
 html.wide .tk-emo { display: inline; font-size: 13px; line-height: 1; }
@@ -837,7 +881,7 @@ function selectDateStr(dateStr) {
 }
 
 var EMOJI_RULES = [["🥡", ["takeout", "take-out", "takeaway", "delivery order"]], ["🍬", ["sugar", "snack", "sweets"]], ["🌿", ["stay clean", "stay sober", "sober"]], ["🌴", ["ooo", "leave", "holiday", "vacation", "closed", "off", "pto"]], ["🎉", ["party", "celebrat", "offsite", "social", "happy hour"]], ["🎓", ["bootcamp", "training", "workshop", "webinar", "onboarding", "enablement", "kt"]], ["🚀", ["kick off", "kickoff", "launch", "release"]], ["🙋", ["office hour", "q&a", "qna", "ama"]], ["💡", ["jam", "brainstorm", "ideation", "idea"]], ["📈", ["revdrop", "pipeline", "forecast", "pricing", "sales", "sdr", "gtm", "quota", "speed to close", "revenue", "marketing"]], ["🖥️", ["demo", "presentation", "present", "deck", "dry run", "walkthrough"]], ["🎤", ["interview", "panel", "keynote", "talk", "town hall", "all hands"]], ["🔍", ["review", "audit", "retro", "health", "analysis"]], ["💬", ["standup", "huddle", "sync", "catch up", "catchup", "check-in", "check in", "chat", "touch base"]], ["🤝", ["1:1", "<>", "meet", "intro", "trumpet", "partner", "customer", "client"]], ["🍽️", ["lunch", "dinner", "breakfast", "brunch", "break"]], ["🍗", ["chicken", "turkey", "poultry"]], ["🥩", ["meat", "steak", "beef", "mutton", "lamb", "pork"]], ["🐟", ["fish", "salmon", "prawn", "shrimp", "seafood"]], ["🥚", ["egg"]], ["🥛", ["milk", "curd", "yogurt", "yoghurt", "dairy", "cheese", "butter", "paneer"]], ["🍞", ["bread", "bun", "toast", "bakery"]], ["🍎", ["fruit", "apple", "banana", "mango", "orange", "grape", "berry", "berries"]], ["🥦", ["veg", "salad", "onion", "tomato", "potato", "carrot", "spinach", "greens"]], ["🍚", ["rice", "dal", "atta", "flour", "grain", "pasta", "noodle"]], ["☕", ["coffee", "tea", "chai"]], ["🍕", ["pizza", "burger", "lunch", "dinner", "breakfast", "snack", "cook", "recipe", "restaurant"]], ["🛒", ["grocer", "supermarket", "shopping"]], ["📓", ["notebook", "notepad", "diary", "journal", "book"]], ["✏️", ["pen", "pencil", "stationer", "marker", "eraser", "highlighter"]], ["📚", ["read", "library", "textbook", "study", "homework", "exam", "class", "course"]], ["🎙️", ["record", "podcast", "mic", "voiceover"]], ["🎬", ["video", "film", "shoot", "edit", "reel", "movie"]], ["💻", ["laptop", "code", "deploy", "bug", "pull request", "commit", "website", "app"]], ["📞", ["call", "phone", "ring"]], ["✉️", ["mail", "email", "reply", "inbox", "letter"]], ["📦", ["parcel", "package", "courier", "delivery", "deliver", "pickup", "ship"]], ["💳", ["pay", "bill", "invoice", "rent", "emi", "fee", "subscription", "recharge", "refund"]], ["💰", ["bank", "tax", "salary", "budget", "transfer", "invest", "loan", "insurance"]], ["💊", ["medicine", "tablet", "pill", "pharmacy", "vitamin", "dose"]], ["🩺", ["doctor", "dentist", "clinic", "hospital", "checkup", "appointment", "therapy"]], ["🏋️", ["gym", "workout", "exercise", "run", "yoga", "walk", "swim", "cycle"]], ["🧺", ["laundry", "iron", "clothes", "wash"]], ["🧹", ["clean", "sweep", "mop", "dust", "tidy"]], ["🔧", ["fix", "repair", "service", "plumber", "electrician", "mechanic"]], ["🚗", ["car", "petrol", "fuel", "drive", "parking", "uber", "taxi", "bike"]], ["✈️", ["flight", "ticket", "passport", "visa", "airport", "trip", "travel", "hotel", "pack"]], ["🎂", ["birthday", "cake", "anniversary", "party", "gift", "wedding"]], ["🌱", ["plant", "water", "garden", "flower"]], ["🐶", ["dog", "puppy", "vet", "pet", "cat"]], ["🔑", ["key", "lock", "password", "renew"]], ["📝", ["form", "sign", "submit", "document", "file", "report", "write", "draft", "notes"]], ["📅", ["meeting", "schedule", "book a", "plan"]], ["🎁", ["surprise", "present"]]];
-function emojiFor(title) {
+function emojiFor(title, fb) {
   var t = String(title || '').toLowerCase();
   var words = t.split(/[^a-z0-9]+/).filter(function(w){ return w.length; });
   for (var i = 0; i < EMOJI_RULES.length; i++) {
@@ -850,7 +894,7 @@ function emojiFor(title) {
       if (hit) return EMOJI_RULES[i][0];
     }
   }
-  return '\uD83D\uDDD3\uFE0F';
+  return fb || '\uD83D\uDDD3\uFE0F';
 }
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -964,7 +1008,7 @@ function evRow(ev, mode) {
   return '<div class="row'+(inv ? ' hi' : '')+(mode === 'past' ? ' past' : '')+'" style="--i:'+i+';--c:'+ev.color+'">'
     + '<div class="rail"><i></i></div>'
     + '<div class="'+cls+'"'+onclick+onctx+'>'
-    + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+initial(ev.title)+'</span><span class="tk-emo">'+emojiFor(ev.title)+'</span>'
+    + '<div class="tk-stub"><span class="'+dotCls+'" style="background:'+ev.color+'">'+(ev.reminder ? 'R' : initial(ev.title))+'</span><span class="tk-emo">'+emojiFor(ev.title, ev.reminder ? '\uD83D\uDD14' : null)+'</span>'
     + '<span class="tk-time"'+(ev.all_day ? ' style="font-size:8px"' : '')+'>'+stubTime+'</span></div>'
     + '<div class="tk-body"><span class="tk-title">'+esc(ev.title)+'</span>'
     + '<span class="tk-foot">'+foot+'</span></div>'
@@ -1054,6 +1098,7 @@ def generate_prefs_html(current_mode, cals=None):
                      f'<span class="mode-check{on}" style="--chk:{ccolor}"></span>'
                      f'<span class="cal-name">{_esc(ctitle)}</span></div>')
     cal_section = ('<div class="prefs-title" style="margin-top:4px">Calendars</div>' + cal_rows) if cal_rows else ''
+    rem_chk = ' on' if load_show_reminders() else ''
     allday_on = load_show_allday()
     allday_chk = ' on' if allday_on else ''
     cur_font = load_pill_font()
@@ -1082,6 +1127,8 @@ html, body {{ height:100%; }} body {{ display:block; overflow-y:auto; padding-bo
 <div class="prefs-title" style="margin-top:4px">Accent Color</div>
 <div class="accent-row">{swatches}</div>
 <div class="prefs-title" style="margin-top:4px">Events</div>
+<div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('reminders:toggle')">
+  <span class="mode-check{rem_chk}"></span>Show reminders</div>
 <div class="mode-row" onclick="window.webkit.messageHandlers.action.postMessage('allday:toggle')">
   <span class="mode-check{allday_chk}"></span>Show all-day events</div>
 <div class="prefs-title" style="margin-top:4px">Pill Font</div>
@@ -1243,6 +1290,12 @@ class PrefsActionHandler(AppKit.NSObject):
                 self._delegate.refreshPrefsPanel()
         elif payload.startswith("cal:"):
             toggle_calendar(payload[4:])
+            if self._delegate._store:
+                self._delegate._events = fetch_month_events(self._delegate._store)
+            self._delegate.applyAppearance_(load_appearance_mode())
+            self._delegate.refreshPrefsPanel()
+        elif payload == "reminders:toggle":
+            save_show_reminders(not load_show_reminders())
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
             self._delegate.applyAppearance_(load_appearance_mode())
@@ -1771,6 +1824,7 @@ class HuddleDelegate(AppKit.NSObject):
             if granted:
                 self._store = store
         store.requestFullAccessToEventsWithCompletion_(handler)
+        store.requestFullAccessToRemindersWithCompletion_(lambda granted, error: None)
 
         def warm(t):
             if self._store and not self._events:

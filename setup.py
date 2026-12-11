@@ -16,6 +16,10 @@ OPTIONS = {
             "UpNext reads your calendar to show today's meetings.",
         "NSCalendarsFullAccessUsageDescription":
             "UpNext reads your calendar to show today's meetings.",
+        "NSRemindersUsageDescription":
+            "UpNext shows your due reminders next to your events.",
+        "NSRemindersFullAccessUsageDescription":
+            "UpNext shows your due reminders next to your events.",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© 2026 James Joice. All rights reserved.",
