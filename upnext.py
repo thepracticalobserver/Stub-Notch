@@ -1618,23 +1618,47 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """Just the percent in white, with a green bolt in front of it while plugged in."""
+        """Atoll style: a battery whose fill shows the charge, with the percent written on it. The number is drawn twice, black over the bright fill and white over the dark track, so it reads at any level."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
         P = Foundation.NSMakePoint
-        low = (pct <= 20 and not plugged)
-        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(12.0, 0.45),
-                 AppKit.NSForegroundColorAttributeName: ink}
-        txt = AppKit.NSString.stringWithString_(f"{pct}%")
-        size = txt.sizeWithAttributes_(attrs)
-        tx = W - 4.0 - size.width
-        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
+        pw, ph, cap = 34.0, 16.0, 2.0
+        px = W - pw - cap - 4.0
+        py = (H - ph) / 2
+        if plugged:     fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0)
+        elif pct <= 20: fill = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0)
+        else:           fill = AppKit.NSColor.colorWithWhite_alpha_(0.94, 1.0)
+        body = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(Foundation.NSMakeRect(px, py, pw, ph), 5.0, 5.0)
+        AppKit.NSColor.colorWithWhite_alpha_(0.20, 1.0).setFill()
+        body.fill()
+        fw = max(ph, pw * min(100, pct) / 100.0)
+        attrs_dark = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.8),
+                      AppKit.NSForegroundColorAttributeName: AppKit.NSColor.blackColor()}
+        attrs_light = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(11.5, 0.8),
+                       AppKit.NSForegroundColorAttributeName: AppKit.NSColor.whiteColor()}
+        txt = AppKit.NSString.stringWithString_(str(pct))
+        size = txt.sizeWithAttributes_(attrs_dark)
+        tp = P(px + (pw - size.width) / 2, py + (ph - size.height) / 2)
+        # track side: white digits
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        body.addClip()
+        txt.drawAtPoint_withAttributes_(tp, attrs_light)
+        # fill side: the bright fill with black digits on top
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        AppKit.NSBezierPath.bezierPathWithRect_(Foundation.NSMakeRect(px, py, fw, ph)).addClip()
+        fill.setFill()
+        body.fill()
+        txt.drawAtPoint_withAttributes_(tp, attrs_dark)
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+        AppKit.NSColor.colorWithWhite_alpha_(0.55, 1.0).setFill()
+        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            Foundation.NSMakeRect(px + pw + 0.8, py + ph / 2 - 3.0, cap, 6.0), 1.0, 1.0).fill()
         if plugged:
-            cx, cy = tx - 7.0, H / 2
+            cx, cy = px - 8.0, H / 2
             bolt = AppKit.NSBezierPath.bezierPath()
             bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
             bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
@@ -1752,7 +1776,7 @@ class NotchHost:
         vc.view().setAutoresizingMask_(0)
         self._clip.addSubview_(vc.view())
         self._box.addSubview_(self._clip)
-        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 60, 34))
+        self._battery = BatteryView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, 70, 34))
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
@@ -1822,7 +1846,7 @@ class NotchHost:
 
     def _layout(self, W, H):
         """Battery sits in the band, in from the right; the page is placed by _apply as the shape grows."""
-        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 60.0 - 14.0, H - self._band, 60.0, self._band))
+        self._battery.setFrame_(Foundation.NSMakeRect(W - NOTCH_TOP_R - 70.0 - 14.0, H - self._band, 70.0, self._band))
         gx = NOTCH_TOP_R + 14.0
 
     def _apply(self, k):
