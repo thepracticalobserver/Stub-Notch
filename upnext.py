@@ -773,19 +773,17 @@ html.wide .sd-num { width: 24px; height: 24px; font-size: 12px; margin-top: 3px;
 html.wide .sd-dots { margin-top: 5px; height: 5px; gap: 2px; }
 html.wide .sd-dots .tk-dot { width: 4px; height: 4px; font-size: 0; }
 html.wide .events-pane { padding: 39px 0 0 0; min-width: 0; }
+html.wide .empty-msg { padding: 6px 0 0; }
 html.wide .events-day-lbl.today-lbl, html.wide .sec, html.wide .rail { display: none; }
 html.wide .row { margin: 0; animation: none; }
-html.wide .tk { --stub: 38px; margin: 0 0 6px; background: var(--surface); border: 0.5px solid var(--line); border-radius: 12px; min-height: 38px; align-items: stretch; }
-html.wide .tk::before, html.wide .tk::after { width: 9px; height: 9px; left: calc(var(--stub) - 4.5px); }
-html.wide .tk::before { top: -4.5px; }
-html.wide .tk::after { bottom: -4.5px; }
-html.wide .tk-stub::after { top: 6px; bottom: 6px; }
+html.wide .tk { margin: 0 0 2px; background: transparent; border: none; border-radius: 9px; min-height: 30px; align-items: center; }
+html.wide .tk::before, html.wide .tk::after, html.wide .tk-stub::after { display: none; }
 html.wide .tk.inv { background: var(--text); border-color: var(--text); }
-html.wide .tk-stub { width: var(--stub); flex-direction: column; gap: 2px; padding: 5px 0; }
+html.wide .tk-stub { width: auto; flex-direction: row; gap: 7px; padding: 0 0 0 10px; }
 html.wide .tk-stub .tk-dot { display: none; }
 html.wide .tk-emo { display: inline; font-size: 13px; line-height: 1; }
-html.wide .tk-time { font-size: 8.5px; opacity: 0.7; }
-html.wide .tk-body { padding: 5px 10px 5px 10px; gap: 1px; }
+html.wide .tk-time { font-size: 10px; opacity: 0.6; }
+html.wide .tk-body { padding: 6px 10px 6px 8px; gap: 1px; }
 html.wide .tk-title { font-size: 12px; font-weight: 600; }
 html.wide .tk-foot { display: none; }
 html.wide .tk.inv .tk-foot { display: block; }
