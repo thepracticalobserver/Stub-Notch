@@ -3231,6 +3231,152 @@ class NotchHost:
         self._animate(False, tok, done)
 
 
+UPDATE_REPO = "thepracticalobserver/Stub-Notch"
+UPDATE_URL_PREFIX = "https://github.com/%s/releases/download/" % UPDATE_REPO
+
+
+def app_version():
+    """Version of the running app (the bundle's short version string); UpNextFakeVersion overrides it for testing."""
+    fake = Foundation.NSUserDefaults.standardUserDefaults().stringForKey_("UpNextFakeVersion")
+    if fake:
+        return str(fake)
+    try:
+        v = Foundation.NSBundle.mainBundle().objectForInfoDictionaryKey_("CFBundleShortVersionString")
+        return str(v) if v else "0"
+    except Exception:
+        return "0"
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4]) or (0,)
+
+
+class Updater:
+    """Looks for a newer release on GitHub and, on request, replaces the installed app with it and relaunches."""
+    def __init__(self, log=None):
+        self._log = log or (lambda m: None)
+        self.latest = None          # (version, dmg url) when a newer release exists
+        self.busy = False
+        self._t = None
+
+    def start(self):
+        ud = Foundation.NSUserDefaults.standardUserDefaults()
+        if ud.boolForKey_("UpNextNoUpdateCheck"):
+            return
+        def auto(_t):
+            last = ud.doubleForKey_("UpNextLastUpdateCheck")
+            if datetime.datetime.now().timestamp() - last > 12 * 3600:
+                self.check(False)
+        Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(25.0, False, auto)
+        self._t = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(6 * 3600.0, True, auto)
+
+    def _alert(self, title, text, buttons=("OK",)):
+        AppKit.NSApp.activateIgnoringOtherApps_(True)
+        a = AppKit.NSAlert.alloc().init()
+        a.setMessageText_(title)
+        a.setInformativeText_(text)
+        for b in buttons:
+            a.addButtonWithTitle_(b)
+        return int(a.runModal()) - 1000          # 0 for the first button
+
+    def check(self, interactive):
+        if self.busy:
+            return
+        import threading
+        def work():
+            try:
+                import urllib.request
+                req = urllib.request.Request("https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO,
+                                             headers={"User-Agent": "Stub-updater", "Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                tag = str(data.get("tag_name", ""))
+                url = next((a.get("browser_download_url") for a in data.get("assets", []) if str(a.get("name", "")).endswith(".dmg")), None)
+                err = None
+            except Exception as e:
+                tag, url, err = "", None, e
+            Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(lambda: self._checked(interactive, tag, url, err))
+        threading.Thread(target=work, daemon=True).start()
+
+    @objc.python_method
+    def _checked(self, interactive, tag, url, err):
+        mine = app_version()
+        if err is None:
+            Foundation.NSUserDefaults.standardUserDefaults().setDouble_forKey_(datetime.datetime.now().timestamp(), "UpNextLastUpdateCheck")
+        if err is not None or not url or not str(url).startswith(UPDATE_URL_PREFIX):
+            self._log("update: check failed: %r" % (err or "no usable release",))
+            if interactive:
+                self._alert("Couldn't check for updates", "Check your connection and try again.")
+            return
+        newer = vtuple(tag) > vtuple(mine)
+        self.latest = (tag.lstrip("v"), url) if newer else None
+        self._log("update: running %s, latest %s%s" % (mine, tag, " (newer)" if newer else ""))
+        if newer and interactive:
+            if self._alert("Stub %s is available" % tag.lstrip("v"),
+                           "You have %s. Stub will download the update, replace itself, and restart." % mine,
+                           ("Update and restart", "Later")) == 0:
+                self.install()
+        elif not newer and interactive:
+            self._alert("You're up to date", "Stub %s is the latest version." % mine)
+
+    def install(self):
+        if self.busy or not self.latest:
+            return
+        bundle = str(Foundation.NSBundle.mainBundle().bundlePath())
+        if not bundle.endswith(".app") or "/Stub" not in bundle:
+            self._alert("Can't update from here", "Updating only works from the installed Stub app.")
+            return
+        self.busy = True
+        ver, url = self.latest
+        import threading
+        def work():
+            import subprocess, tempfile, shutil, urllib.request
+            tmp = tempfile.mkdtemp(prefix="stub-update-")
+            mnt = os.path.join(tmp, "mnt")
+            mounted = False
+            try:
+                dmg = os.path.join(tmp, "Stub.dmg")
+                req = urllib.request.Request(url, headers={"User-Agent": "Stub-updater"})
+                with urllib.request.urlopen(req, timeout=60) as r, open(dmg, "wb") as f:
+                    shutil.copyfileobj(r, f)
+                os.makedirs(mnt)
+                subprocess.run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noverify", "-mountpoint", mnt, dmg],
+                               check=True, capture_output=True, timeout=120)
+                mounted = True
+                src = os.path.join(mnt, "Stub.app")
+                if not os.path.isdir(src):
+                    raise RuntimeError("the download has no Stub.app")
+                staged = os.path.join(tmp, "Stub.app")
+                subprocess.run(["/usr/bin/ditto", src, staged], check=True, capture_output=True, timeout=120)
+                subprocess.run(["/usr/bin/hdiutil", "detach", "-quiet", mnt], capture_output=True, timeout=60)
+                mounted = False
+                script = os.path.join(tmp, "swap.sh")
+                with open(script, "w") as f:
+                    f.write("#!/bin/bash\nPID=$1; NEW=\"$2\"; DEST=\"$3\"\n"
+                            "while kill -0 $PID 2>/dev/null; do sleep 0.3; done\n"
+                            "rm -rf \"$DEST.old\"\n"
+                            "if mv \"$DEST\" \"$DEST.old\" && cp -R \"$NEW\" \"$DEST\"; then rm -rf \"$DEST.old\"; "
+                            "else rm -rf \"$DEST\"; mv \"$DEST.old\" \"$DEST\"; fi\n"
+                            "xattr -dr com.apple.quarantine \"$DEST\" 2>/dev/null\n"
+                            "open \"$DEST\"\n"
+                            "rm -rf \"%s\"\n" % tmp)
+                os.chmod(script, 0o755)
+                subprocess.Popen(["/bin/bash", script, str(os.getpid()), staged, bundle], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._log("update: swapping to %s" % ver)
+                Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(lambda: AppKit.NSApplication.sharedApplication().terminate_(None))
+            except Exception as e:
+                self._log("update: install failed: %r" % (e,))
+                if mounted:
+                    subprocess.run(["/usr/bin/hdiutil", "detach", "-force", "-quiet", mnt], capture_output=True)
+                shutil.rmtree(tmp, ignore_errors=True)
+                def fail():
+                    self.busy = False
+                    self._alert("Update failed", "Stub could not install the update. You can download it from github.com/%s/releases." % UPDATE_REPO)
+                Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(fail)
+        threading.Thread(target=work, daemon=True).start()
+
+
 class HuddleDelegate(AppKit.NSObject):
 
     def applicationDidFinishLaunching_(self, _notif):
@@ -3263,6 +3409,8 @@ class HuddleDelegate(AppKit.NSObject):
             self._si   = self._host
             self._pop  = self._host
             self._host.start_charge_watch()
+            self._updater = Updater(log=lock_log)
+            self._updater.start()
             self._lock = LockWidget(lambda: self._events, log=lock_log, fetch=lambda: fetch_month_events(self._store) if self._store else [])
             self._update_icon()
         else:
@@ -3422,9 +3570,19 @@ class HuddleDelegate(AppKit.NSObject):
         infoItem    = menu.addItemWithTitle_action_keyEquivalent_(
             "Get Info",       objc.selector(self.menuGetInfo_,  signature=b'v@:@'), "")
         menu.addItem_(AppKit.NSMenuItem.separatorItem())
+        up = getattr(self, "_updater", None)
+        upItems = []
+        if up is not None and up.latest:
+            upItems.append(menu.addItemWithTitle_action_keyEquivalent_(
+                "Update to %s and restart" % up.latest[0], objc.selector(self.menuInstallUpdate_, signature=b'v@:@'), ""))
+        upItems.append(menu.addItemWithTitle_action_keyEquivalent_(
+            "Check for Updates\u2026", objc.selector(self.menuCheckUpdate_, signature=b'v@:@'), ""))
+        ver = menu.addItemWithTitle_action_keyEquivalent_("Version %s" % app_version(), None, "")
+        ver.setEnabled_(False)
+        menu.addItem_(AppKit.NSMenuItem.separatorItem())
         quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
             "Quit Stub",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
-        for item in [prefsItem, refreshItem, infoItem, quitItem]:
+        for item in [prefsItem, refreshItem, infoItem, quitItem] + upItems:
             item.setTarget_(self)
             item.setEnabled_(True)
         event = AppKit.NSApp.currentEvent()
@@ -3498,6 +3656,12 @@ class HuddleDelegate(AppKit.NSObject):
         alert.setInformativeText_("Version 3.3\n© 2026 James Joice. All rights reserved.")
         alert.addButtonWithTitle_("OK")
         alert.runModal()
+
+    def menuCheckUpdate_(self, sender):
+        self._updater.check(True)
+
+    def menuInstallUpdate_(self, sender):
+        self._updater.install()
 
     def menuQuit_(self, sender):
         AppKit.NSApplication.sharedApplication().terminate_(None)
