@@ -1242,6 +1242,15 @@ def generate_prefs_html(current_mode, cals=None):
     if last_src is not None:
         cal_html += '</div>'
     cal_section = f'<div class="sec">Calendars</div>{cal_html}' if cal_html else ''
+    up = UPDATER[0]
+    if up is not None and up.busy:
+        update_row = '<div class="row"><span class="name">Updating\u2026</span><span style="margin-left:auto;font-size:11px;color:#8e8e93">Stub will restart</span></div>'
+    elif up is not None and up.latest:
+        update_row = (f'<div class="row" onclick="post(\'update:install\')"><span class="name" style="color:#e8825a">Update to {_esc(up.latest[0])} and restart</span>'
+                      f'<span style="margin-left:auto;font-size:11px;color:#8e8e93">Now {_esc(app_version())}</span></div>')
+    else:
+        update_row = (f'<div class="row" onclick="post(\'update:check\')"><span class="name">Check for updates</span>'
+                      f'<span style="margin-left:auto;font-size:11px;color:#8e8e93">Version {_esc(app_version())}</span></div>')
     return f"""<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8">
@@ -1282,6 +1291,10 @@ body::-webkit-scrollbar {{ display: none; }}
   <div class="row" onclick="tg(this,'login:toggle')"><span class="name">Launch at login</span>{sw(login_enabled())}</div>
   <div class="row" onclick="tg(this,'haptics:toggle')"><span class="name">Haptic feedback</span>{sw(load_haptics())}</div>
 </div>
+<div class="sec">Updates</div>
+<div class="card">
+  {update_row}
+</div>
 <div class="quit" onclick="post('quit')">Quit Stub</div>
 <div class="hint">Hover the notch to open</div>
 <script>
@@ -1292,7 +1305,8 @@ function tg(row, m) {{ row.querySelector('.sw').classList.toggle('on'); post(m);
 
 
 PREFS_W   = 260
-PREFS_H   = 440
+PREFS_H   = 486
+UPDATER = [None]      # the running Updater, so the preferences page can show its state
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
 MAX_POP_H = 500   # fixed height — events pane always scrolls
@@ -1467,6 +1481,10 @@ class PrefsActionHandler(AppKit.NSObject):
             if self._delegate._store:
                 self._delegate._events = fetch_month_events(self._delegate._store)
             self._delegate.showEvents()
+        elif payload == "update:check":
+            self._delegate._updater.check(True)
+        elif payload == "update:install":
+            self._delegate._updater.install()
         elif payload == "reminders:toggle":
             save_show_reminders(not load_show_reminders())
             if self._delegate._store:
@@ -2893,9 +2911,6 @@ class Hotspot(AppKit.NSView):
         self._cancel_dwell()
         self._delegate._host._active = self
         self._delegate.togglePopover_(self)
-    def rightMouseDown_(self, event):
-        self._delegate._host._active = self
-        self._delegate._showContextMenu()
     def acceptsFirstMouse_(self, event): return True
     def setImage_(self, img): pass
     def setTitle_(self, t): pass
@@ -3253,8 +3268,9 @@ def vtuple(v):
 
 class Updater:
     """Looks for a newer release on GitHub and, on request, replaces the installed app with it and relaunches."""
-    def __init__(self, log=None):
+    def __init__(self, log=None, on_change=None):
         self._log = log or (lambda m: None)
+        self._on_change = on_change or (lambda: None)
         self.latest = None          # (version, dmg url) when a newer release exists
         self.busy = False
         self._t = None
@@ -3310,6 +3326,7 @@ class Updater:
             return
         newer = vtuple(tag) > vtuple(mine)
         self.latest = (tag.lstrip("v"), url) if newer else None
+        self._on_change()
         self._log("update: running %s, latest %s%s" % (mine, tag, " (newer)" if newer else ""))
         if newer and interactive:
             if self._alert("Stub %s is available" % tag.lstrip("v"),
@@ -3327,6 +3344,7 @@ class Updater:
             self._alert("Can't update from here", "Updating only works from the installed Stub app.")
             return
         self.busy = True
+        self._on_change()
         ver, url = self.latest
         import threading
         def work():
@@ -3372,6 +3390,7 @@ class Updater:
                 shutil.rmtree(tmp, ignore_errors=True)
                 def fail():
                     self.busy = False
+                    self._on_change()
                     self._alert("Update failed", "Stub could not install the update. You can download it from github.com/%s/releases." % UPDATE_REPO)
                 Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(fail)
         threading.Thread(target=work, daemon=True).start()
@@ -3409,7 +3428,8 @@ class HuddleDelegate(AppKit.NSObject):
             self._si   = self._host
             self._pop  = self._host
             self._host.start_charge_watch()
-            self._updater = Updater(log=lock_log)
+            self._updater = Updater(log=lock_log, on_change=self.refreshPrefsPanel)
+            UPDATER[0] = self._updater
             self._updater.start()
             self._lock = LockWidget(lambda: self._events, log=lock_log, fetch=lambda: fetch_month_events(self._store) if self._store else [])
             self._update_icon()
@@ -3537,10 +3557,6 @@ class HuddleDelegate(AppKit.NSObject):
         self._prefs_wv.loadHTMLString_baseURL_(html, None)
 
     def togglePopover_(self, sender):
-        event = AppKit.NSApp.currentEvent()
-        if event and event.type() == AppKit.NSEventTypeRightMouseUp:
-            self._showContextMenu()
-            return
         # if year view is open, close it and return
         if hasattr(self, '_year_win') and self._year_win and self._year_win.isVisible():
             self._year_win.orderOut_(None)
@@ -3561,34 +3577,6 @@ class HuddleDelegate(AppKit.NSObject):
                 btn.bounds(), btn, 1)
 
     @objc.python_method
-    def _showContextMenu(self):
-        menu = AppKit.NSMenu.alloc().init()
-        prefsItem   = menu.addItemWithTitle_action_keyEquivalent_(
-            "Preferences",    objc.selector(self.menuPrefs_,    signature=b'v@:@'), "")
-        refreshItem = menu.addItemWithTitle_action_keyEquivalent_(
-            "Refresh",        objc.selector(self.menuRefresh_,  signature=b'v@:@'), "")
-        infoItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Get Info",       objc.selector(self.menuGetInfo_,  signature=b'v@:@'), "")
-        menu.addItem_(AppKit.NSMenuItem.separatorItem())
-        up = getattr(self, "_updater", None)
-        upItems = []
-        if up is not None and up.latest:
-            upItems.append(menu.addItemWithTitle_action_keyEquivalent_(
-                "Update to %s and restart" % up.latest[0], objc.selector(self.menuInstallUpdate_, signature=b'v@:@'), ""))
-        upItems.append(menu.addItemWithTitle_action_keyEquivalent_(
-            "Check for Updates\u2026", objc.selector(self.menuCheckUpdate_, signature=b'v@:@'), ""))
-        ver = menu.addItemWithTitle_action_keyEquivalent_("Version %s" % app_version(), None, "")
-        ver.setEnabled_(False)
-        menu.addItem_(AppKit.NSMenuItem.separatorItem())
-        quitItem    = menu.addItemWithTitle_action_keyEquivalent_(
-            "Quit Stub",    objc.selector(self.menuQuit_,     signature=b'v@:@'), "")
-        for item in [prefsItem, refreshItem, infoItem, quitItem] + upItems:
-            item.setTarget_(self)
-            item.setEnabled_(True)
-        event = AppKit.NSApp.currentEvent()
-        AppKit.NSMenu.popUpContextMenu_withEvent_forView_(
-            menu, event, self._si.button())
-
     @objc.python_method
     def _refresh_after_open(self):
         def later():
@@ -3656,12 +3644,6 @@ class HuddleDelegate(AppKit.NSObject):
         alert.setInformativeText_("Version 3.3\n© 2026 James Joice. All rights reserved.")
         alert.addButtonWithTitle_("OK")
         alert.runModal()
-
-    def menuCheckUpdate_(self, sender):
-        self._updater.check(True)
-
-    def menuInstallUpdate_(self, sender):
-        self._updater.install()
 
     def menuQuit_(self, sender):
         AppKit.NSApplication.sharedApplication().terminate_(None)
