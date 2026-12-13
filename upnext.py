@@ -1948,15 +1948,57 @@ def session_locked():
         return False
 
 
-def saver_active():
-    """True while the screensaver is running (its engine process is alive)."""
+SAVER_OWNERS = ("ScreenSaverEngine", "legacyScreenSaver", "ScreenSaver")
+SAVER_FLAG = [False]      # set by the screensaver start and stop notifications
+
+
+def saver_signal():
+    """Why the screensaver looks active, or "" if it does not. Several independent signals, because the engine is not always
+    registered as an app when macOS starts it by itself after idle (starting it by hand does register it)."""
+    if SAVER_FLAG[0]:
+        return "notification: screensaver started"
     try:
         for a in AppKit.NSWorkspace.sharedWorkspace().runningApplications():
-            if str(a.bundleIdentifier() or "") in ("com.apple.ScreenSaver.Engine", "com.apple.screensaver"):
-                return True
+            bid = str(a.bundleIdentifier() or "")
+            if bid in ("com.apple.ScreenSaver.Engine", "com.apple.screensaver") or str(a.localizedName() or "") in SAVER_OWNERS:
+                return "app " + bid
     except Exception:
         pass
-    return False
+    try:
+        import ctypes
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        cg.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
+        cg.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        raw = cg.CGWindowListCopyWindowInfo(1, 0)               # on-screen windows of every process
+        if raw:
+            try:
+                found = ""
+                for w in objc.objc_object(c_void_p=raw):
+                    owner = str(w.get("kCGWindowOwnerName") or "")
+                    layer = int(w.get("kCGWindowLayer") or 0)
+                    if owner in SAVER_OWNERS or (owner == "WallpaperAgent" and layer > 0):   # the desktop picture itself sits far below layer 0
+                        found = "window %s layer %d" % (owner, layer)
+                        break
+                if found:
+                    return found
+            finally:
+                cf.CFRelease(raw)
+    except Exception:
+        pass
+    try:
+        import subprocess
+        if subprocess.run(["/usr/bin/pgrep", "-x", "ScreenSaverEngine"], capture_output=True, timeout=2).returncode == 0:
+            return "process ScreenSaverEngine"
+    except Exception:
+        pass
+    return ""
+
+
+def saver_active():
+    """True while the screensaver is running."""
+    return bool(saver_signal())
 
 
 class SkyLight:
@@ -2735,7 +2777,11 @@ class LockWidget:
 
     @objc.python_method
     def rebuild(self, why="", fade=True):
-        ok = session_locked() and self._enabled() and not saver_active()
+        sig = saver_signal()
+        if sig != getattr(self, "_last_sig", None):
+            self._last_sig = sig
+            self._log("screensaver signal: %s (locked=%s, why=%s)" % (sig or "none", session_locked(), why))
+        ok = session_locked() and self._enabled() and not sig
         old = None
         if ok and not fade and self._panel is not None and not getattr(self, "_dbg", []):
             old = (self._panel, self._space, self._card)          # silent swap: build the new one first, then drop the old one
@@ -2759,6 +2805,11 @@ class LockWidget:
 
     @objc.python_method
     def on_event(self, name):
+        if name == "com.apple.screensaver.didstart":
+            SAVER_FLAG[0] = True
+        elif name in ("com.apple.screensaver.didstop", "com.apple.screensaver.willstop", "com.apple.screenIsUnlocked"):
+            SAVER_FLAG[0] = False
+        self._log("event %s (saver flag %s)" % (name.replace("com.apple.", ""), SAVER_FLAG[0]))
         # the lock state settles a moment after the notification, so look again shortly after as well
         self.rebuild(name)
         # the lock state can settle a moment after the notification: only build again if the first try left nothing up
@@ -2767,7 +2818,11 @@ class LockWidget:
 
     @objc.python_method
     def on_tick(self):
-        locked = session_locked() and self._enabled() and not saver_active()
+        sig = saver_signal()
+        if sig != getattr(self, "_last_sig", None):
+            self._last_sig = sig
+            self._log("screensaver signal: %s (locked=%s, tick)" % (sig or "none", session_locked()))
+        locked = session_locked() and self._enabled() and not sig
         if not locked:
             if self._panel is not None:
                 self._teardown()
@@ -2895,6 +2950,55 @@ class NotchHost:
         self._battery.setAutoresizingMask_(0)
         self._box.addSubview_(self._battery)
         self._panel.setContentView_(self._box)
+        self._hotkey_grace = False
+        self._install_hotkey()
+
+    # Ctrl+Space: show the panel for a few seconds. Carbon hot keys need no Accessibility or Input Monitoring permission.
+    def _install_hotkey(self):
+        try:
+            import ctypes
+            if Foundation.NSUserDefaults.standardUserDefaults().boolForKey_("UpNextNoHotkey"):
+                return
+            carbon = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+            class EventTypeSpec(ctypes.Structure):
+                _fields_ = [("eventClass", ctypes.c_uint32), ("eventKind", ctypes.c_uint32)]
+            class EventHotKeyID(ctypes.Structure):
+                _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
+            carbon.GetApplicationEventTarget.restype = ctypes.c_void_p
+            target = carbon.GetApplicationEventTarget()
+            HANDLER = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+            def on_hotkey(_call, _event, _data):
+                Foundation.NSOperationQueue.mainQueue().addOperationWithBlock_(self.hotkey_toggle)
+                return 0
+            self._hk_handler = HANDLER(on_hotkey)          # kept alive on self
+            spec = EventTypeSpec(0x6B657962, 5)            # 'keyb', kEventHotKeyPressed
+            carbon.InstallEventHandler.argtypes = [ctypes.c_void_p, HANDLER, ctypes.c_uint32, ctypes.POINTER(EventTypeSpec), ctypes.c_void_p, ctypes.c_void_p]
+            carbon.InstallEventHandler(target, self._hk_handler, 1, ctypes.byref(spec), None, None)
+            ref = ctypes.c_void_p()
+            carbon.RegisterEventHotKey.argtypes = [ctypes.c_uint32, ctypes.c_uint32, EventHotKeyID, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)]
+            st = carbon.RegisterEventHotKey(49, 0x1000, EventHotKeyID(0x5354554B, 1), target, 0, ctypes.byref(ref))   # space, control
+            self._hk_ref = ref
+            lock_log("hotkey Ctrl+Space registered (status %d)" % st)
+        except Exception as e:
+            lock_log("hotkey not available: %r" % (e,))
+
+    def hotkey_toggle(self):
+        if self._shown:
+            self.performClose_(None)
+            return
+        pt = AppKit.NSEvent.mouseLocation()
+        hp = None
+        for h in self._hots:
+            if Foundation.NSPointInRect(pt, h.screen().frame() if h.screen() is not None else h.frame()):
+                hp = h
+                break
+        hp = hp or (self._hots[0] if self._hots else None)
+        if hp is None:
+            return
+        self._active = hp.contentView()
+        self._hotkey_grace = True                          # closes after 3 s unless the pointer comes to the panel
+        self._delegate.togglePopover_(self._active)
+        self._hotkey_grace = False
 
     def rebuild_hotspots(self):
         """One invisible hover target at the top centre of every screen: over the notch, or a thin strip where there is none."""
@@ -3093,6 +3197,8 @@ class NotchHost:
         if getattr(self, '_idle', None) is not None:
             self._idle.invalidate()
         last = [_t.time()]
+        grace = [self._hotkey_grace]       # opened by the shortcut: 3 s to bring the pointer over, then the normal rule
+        self._hotkey_grace = False
         def check(timer):
             if not self._shown:
                 timer.invalidate(); self._idle = None; return
@@ -3100,7 +3206,8 @@ class NotchHost:
             pp = self._delegate._prefs_pop
             if (pp is not None and pp.isShown()) or Foundation.NSPointInRect(pt, self._panel.frame()) or self._hot_under_pointer() is not None:
                 last[0] = _t.time()            # still being used: keep it open
-            elif _t.time() - last[0] >= self.AUTO_HIDE:
+                grace[0] = False
+            elif _t.time() - last[0] >= (3.0 if grace[0] else self.AUTO_HIDE):
                 timer.invalidate(); self._idle = None
                 self.performClose_(None)
         self._idle = Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(0.25, True, check)
