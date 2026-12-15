@@ -2720,6 +2720,7 @@ class LockWidget:
             return self._build_debug()
         sc = AppKit.NSScreen.screens()[0]          # the display that carries the menu bar and the lock clock
         f = sc.frame()
+        self._built_geom = self._geom()
         w, h = self.SIZE
         x = f.origin.x + (f.size.width - w) / 2
         y = f.origin.y + f.size.height - f.size.height * self._top_frac() - h
@@ -2822,12 +2823,28 @@ class LockWidget:
             self._sl.drop_space(old[1])
 
     @objc.python_method
+    def _geom(self):
+        """Where the display with the lock clock is and how big, plus how many displays: it changes while a Mac wakes."""
+        try:
+            scs = AppKit.NSScreen.screens()
+            f = scs[0].frame()
+            return (round(f.origin.x), round(f.origin.y), round(f.size.width), round(f.size.height), len(scs))
+        except Exception:
+            return None
+
+    @objc.python_method
     def on_event(self, name):
         if name == "com.apple.screensaver.didstart":
             SAVER_FLAG[0] = True
         elif name in ("com.apple.screensaver.didstop", "com.apple.screensaver.willstop", "com.apple.screenIsUnlocked"):
             SAVER_FLAG[0] = False
         self._log("event %s (saver flag %s)" % (name.replace("com.apple.", ""), SAVER_FLAG[0]))
+        if "Wake" in name or "BecomeActive" in name:
+            # the displays are still settling when a Mac wakes, so a build made right away can sit in the wrong place;
+            # build again once they have, as a silent swap (the same thing locking again does)
+            for delay in (2.5, 6.0):
+                Foundation.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
+                    delay, False, lambda _t, n=name: self.rebuild(n + "+settled", fade=False) if (self._panel is not None and session_locked()) else None)
         # the lock state settles a moment after the notification, so look again shortly after as well
         self.rebuild(name)
         # the lock state can settle a moment after the notification: only build again if the first try left nothing up
@@ -2848,6 +2865,9 @@ class LockWidget:
         alive = self._panel is not None and self._panel.isVisible() and self._space is not None
         if not alive:
             self.rebuild("watchdog")
+            return
+        if self._geom() != getattr(self, "_built_geom", None):
+            self.rebuild("screen changed", fade=False)
             return
         self._ticks += 1
         self._refresh()
