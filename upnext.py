@@ -1645,8 +1645,69 @@ def read_battery():
         return None
 
 
+GREEN = (0.32, 0.85, 0.40)     # vivid, flat green like the system charging icon
+RED = (1.0, 0.27, 0.23)
+
+
+def draw_battery_icon(bx, by, bw, bh, pct, plugged, low, a=1.0, scale=2.0, phase=None):
+    """The battery glyph used on the black notch: green and solid with a bolt while plugged in, a plain outline with a fill
+    that follows the charge otherwise, red when low. bw includes the little terminal on the right."""
+    P = Foundation.NSMakePoint
+    R = Foundation.NSMakeRect
+    nub = max(1.6, bw * 0.07)
+    body = bw - nub - 0.8
+    col = RED if low else GREEN
+    ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(col[0], col[1], col[2], a)
+    rr = bh * 0.30
+    path = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx, by, body, bh), rr, rr)
+    (ink if (plugged or low) else AppKit.NSColor.colorWithWhite_alpha_(0.72, a)).setFill()
+    AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+        R(bx + body + 0.8, by + bh / 2 - bh * 0.17, nub, bh * 0.34), nub / 2, nub / 2).fill()
+    if plugged and not low:
+        ink.setFill()
+        path.fill()
+        if phase is not None:
+            AppKit.NSGraphicsContext.saveGraphicsState()
+            path.addClip()
+            sx = bx - 8 + (body + 16) * phase
+            AppKit.NSGradient.alloc().initWithColors_([
+                AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0),
+                AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.26 * a),
+                AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)]).drawInRect_angle_(R(sx, by, 8.0, bh), 0.0)
+            AppKit.NSGraphicsContext.restoreGraphicsState()
+        # the bolt, traced from the system charging icon: green like the body, a little taller than it, with a black gap
+        # cut around it, so it reads as a separate shape standing in the battery
+        mx, my = bx + body / 2, by + bh / 2
+        f = bh * 1.22 / 14.8
+        pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
+        bolt = AppKit.NSBezierPath.bezierPath()
+        for n, (dx, dy) in enumerate(pts):
+            pt = P(mx + dx * f, my + dy * f)
+            bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
+        bolt.closePath()
+        bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
+        bolt.setLineWidth_(max(1.6, bh * 0.24))
+        AppKit.NSColor.blackColor().setStroke()
+        bolt.stroke()
+        ink.setFill()
+        bolt.fill()
+    else:
+        (ink if low else AppKit.NSColor.colorWithWhite_alpha_(0.72, a)).setStroke()
+        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            R(bx + 0.55, by + 0.55, body - 1.1, bh - 1.1), rr - 0.5, rr - 0.5)
+        outline.setLineWidth_(1.1)
+        outline.stroke()
+        pad = 2.0
+        fw = max(bh - 2 * pad, (body - 2 * pad) * min(100, max(0, pct)) / 100.0)
+        fill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+            R(bx + pad, by + pad, fw, bh - 2 * pad), max(1.0, rr - 1.4), max(1.0, rr - 1.4))
+        (ink if low else AppKit.NSColor.colorWithWhite_alpha_(1.0, a)).setFill()
+        fill.fill()
+
+
 class BatteryView(AppKit.NSView):
-    """Percent text and a small battery glyph, drawn in white on the black notch band."""
+    """The shelf's battery corner: the percent and a small ring that fills with the charge, on the black notch band.
+    The ring is green while plugged in, white on battery, red when low."""
     def initWithFrame_(self, frame):
         self = objc.super(BatteryView, self).initWithFrame_(frame)
         if self is not None:
@@ -1660,30 +1721,38 @@ class BatteryView(AppKit.NSView):
         self.setNeedsDisplay_(True)
 
     def drawRect_(self, rect):
-        """Just the percent in white, with a green bolt in front of it while plugged in."""
         if not self._info:
             return
         pct, plugged = self._info
         b = self.bounds()
         W, H = b.size.width, b.size.height
-        P = Foundation.NSMakePoint
         low = (pct <= 20 and not plugged)
-        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, 1.0) if low else AppKit.NSColor.whiteColor()
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.0, 0.4),
+        col = RED if low else (GREEN if plugged else None)
+        ink = (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(col[0], col[1], col[2], 1.0) if col else AppKit.NSColor.whiteColor())
+        D, LW = 15.0, 2.3
+        cx, cy = W - 4.0 - D / 2, H / 2
+        r = D / 2 - LW / 2
+        track = AppKit.NSBezierPath.bezierPath()
+        track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_(Foundation.NSMakePoint(cx, cy), r, 0, 360)
+        track.setLineWidth_(LW)
+        (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(col[0], col[1], col[2], 0.28) if col else AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.25)).setStroke()
+        track.stroke()
+        frac = max(0.0, min(1.0, pct / 100.0))
+        if frac > 0.004:
+            arc = AppKit.NSBezierPath.bezierPath()
+            arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                Foundation.NSMakePoint(cx, cy), r, 90, 90 - 360 * frac, True)
+            arc.setLineWidth_(LW)
+            arc.setLineCapStyle_(AppKit.NSLineCapStyleRound)
+            ink.setStroke()
+            arc.stroke()
+        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.5, 0.5),
                  AppKit.NSForegroundColorAttributeName: ink}
         txt = AppKit.NSString.stringWithString_(f"{pct}%")
         size = txt.sizeWithAttributes_(attrs)
-        tx = W - 4.0 - size.width
-        txt.drawAtPoint_withAttributes_(P(tx, (H - size.height) / 2), attrs)
-        if plugged:
-            cx, cy = tx - 7.0, H / 2
-            bolt = AppKit.NSBezierPath.bezierPath()
-            bolt.moveToPoint_(P(cx + 1.4, cy + 5.0)); bolt.lineToPoint_(P(cx - 3.0, cy - 0.3))
-            bolt.lineToPoint_(P(cx - 0.4, cy - 0.3)); bolt.lineToPoint_(P(cx - 1.4, cy - 5.0))
-            bolt.lineToPoint_(P(cx + 3.0, cy + 0.3)); bolt.lineToPoint_(P(cx + 0.4, cy + 0.3))
-            bolt.closePath()
-            AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.40, 0.84, 0.40, 1.0).setFill()
-            bolt.fill()
+        f_ = attrs[AppKit.NSFontAttributeName]
+        ty = cy - f_.capHeight() / 2 + f_.descender() - 1.3      # centre the digits themselves on the ring, not the line box
+        txt.drawAtPoint_withAttributes_(Foundation.NSMakePoint(cx - D / 2 - 6.0 - size.width, ty), attrs)
 
 
 import math
@@ -1702,7 +1771,6 @@ class ChargeView(AppKit.NSView):
 
     def drawRect_(self, rect):
         P = Foundation.NSMakePoint
-        R = Foundation.NSMakeRect
         b = self.bounds()
         W, H = b.size.width, b.size.height
         if self.edge:
@@ -1716,15 +1784,29 @@ class ChargeView(AppKit.NSView):
         else:
             hh = self.nh
             w = self.nw + (W - self.nw) * self.k
-        x0 = (W - w) / 2
-        r = min(11.0, hh / 2)
-        path = AppKit.NSBezierPath.bezierPath()
-        path.moveToPoint_(P(x0, H)); path.lineToPoint_(P(x0 + w, H))
-        yb = H - hh
         if hh <= 0.5:
             return
-        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0 + w, yb), P(x0, yb), r)
-        path.appendBezierPathWithArcFromPoint_toPoint_radius_(P(x0, yb), P(x0, H), r)
+        x0 = (W - w) / 2
+        yb = H - hh
+        # the notch's own shape: concave ears where it meets the top edge, rounded bottom corners
+        TR0 = 9.0
+        tr, br = min(TR0, hh * 0.3), min(14.0, hh * 0.45)
+        path = AppKit.NSBezierPath.bezierPath()
+        K = 0.62
+        def corner(to, ctl):
+            cur = path.currentPoint()
+            path.curveToPoint_controlPoint1_controlPoint2_(
+                to,
+                Foundation.NSMakePoint(cur.x + K * (ctl.x - cur.x), cur.y + K * (ctl.y - cur.y)),
+                Foundation.NSMakePoint(to.x + K * (ctl.x - to.x), to.y + K * (ctl.y - to.y)))
+        path.moveToPoint_(P(x0, H))
+        corner(P(x0 + tr, H - tr), P(x0 + tr, H))
+        path.lineToPoint_(P(x0 + tr, yb + br))
+        corner(P(x0 + tr + br, yb), P(x0 + tr, yb))
+        path.lineToPoint_(P(x0 + w - tr - br, yb))
+        corner(P(x0 + w - tr, yb + br), P(x0 + w - tr, yb))
+        path.lineToPoint_(P(x0 + w - tr, H - tr))
+        corner(P(x0 + w, H), P(x0 + w - tr, H))
         path.closePath()
         AppKit.NSColor.blackColor().setFill()
         path.fill()
@@ -1733,70 +1815,35 @@ class ChargeView(AppKit.NSView):
             return
         AppKit.NSGraphicsContext.saveGraphicsState()
         path.addClip()                                                    # and can never show outside the pill
-        ear = (W - self.nw) / 2
-        # battery on the left
-        cx = ear / 2
         sn = lambda v: round(v * self.scale) / self.scale      # snap to a device pixel
-        SC = 24.0 / 28.0   # overall size of the icon and the percent
-        bw, bh = 24.0, 12.0
         cy = H - self.nh / 2
-        bx, by = sn(cx - bw / 2 - 1), sn(cy - bh / 2)
-        green = (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.27, 0.23, a) if self.low else
-                 AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.32, 0.85, 0.40, a))   # vivid, flat green like the system charging icon
-        outline = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + 0.5, by + 0.5, bw - 1, bh - 1), 3.5 * SC, 3.5 * SC)
-        outline.setLineWidth_(1.0)
-        AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setStroke()
-        outline.stroke()
-        AppKit.NSColor.colorWithWhite_alpha_(0.55, a).setFill()
-        AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + bw + 0.6, by + bh / 2 - 2.0 * SC, 1.5 * SC, 4.0 * SC), 0.7, 0.7).fill()
-        inset = sn(1.5)
-        iw, ih = bw - 2 * inset, bh - 2 * inset
-        fw = max(ih, sn(iw * min(100, max(0, self.pct)) / 100.0))
-        inner = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(R(bx + inset, by + inset, fw, ih), 2.0, 2.0)
-        green.setFill()
-        inner.fill()
-        # the shine sweeping across the charge
-        AppKit.NSGraphicsContext.saveGraphicsState()
-        inner.addClip()
-        sx = bx + inset - 10 + (fw + 20) * self.phase
-        grad = AppKit.NSGradient.alloc().initWithColors_([
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0),
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, (0.0 if self.low else 0.22) * a),
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, 0.0)])
-        grad.drawInRect_angle_(R(sx, by, 8.0, bh), 0.0)
-        AppKit.NSGraphicsContext.restoreGraphicsState()
-        if not self.low:
-            # bolt: traced from the system charging icon. Bigger than the battery, so it breaks through the outline,
-            # with a gap cut around it (the pill is black, so a black border does the cutting).
-            mx, my = sn(bx + bw / 2), sn(by + bh / 2)
-            pts = [(2.7, 7.5), (-4.85, -0.7), (-0.45, -1.33), (-1.97, -7.3), (5.9, 1.2), (1.36, 1.97)]
-            bolt = AppKit.NSBezierPath.bezierPath()
-            for n, (dx, dy) in enumerate(pts):
-                pt = P(mx + dx * SC, my + dy * SC)
-                bolt.moveToPoint_(pt) if n == 0 else bolt.lineToPoint_(pt)
-            bolt.closePath()
-            bolt.setLineJoinStyle_(AppKit.NSLineJoinStyleRound)
-            bolt.setLineWidth_(3.6 * SC)
-            AppKit.NSColor.colorWithWhite_alpha_(0.0, a).setStroke()
-            bolt.stroke()
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setFill()
-            bolt.fill()
-            bolt.setLineWidth_(0.9)
-            AppKit.NSColor.colorWithWhite_alpha_(1.0, a).setStroke()
-            bolt.stroke()
-        # percent on the right
-        txt = AppKit.NSString.stringWithString_("%d%%" % self.pct)
-        attrs = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(10.0, 0.45),
-                 AppKit.NSForegroundColorAttributeName: (AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(1.0, 0.36, 0.32, a) if self.low else AppKit.NSColor.colorWithWhite_alpha_(1.0, a))}
-        size = txt.sizeWithAttributes_(attrs)
-        rx = W - ear / 2
-        txt.drawAtPoint_withAttributes_(P(sn(rx - size.width / 2), sn(cy - size.height / 2)), attrs)
+        col = RED if self.low else GREEN
+        ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(col[0], col[1], col[2], a)
+        # left: what is happening
+        label = "Low Battery" if self.low else ("Fully Charged" if self.pct >= 100 else "Charging")
+        la = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(13.0, 0.62),
+              AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
+        ls = AppKit.NSString.stringWithString_(label)
+        lz = ls.sizeWithAttributes_(la)
+        lf = la[AppKit.NSFontAttributeName]
+        ls.drawAtPoint_withAttributes_(P(sn(TR0 + 14.0), sn(cy - lf.capHeight() / 2 + lf.descender())), la)
+        # right: the percent, then the battery
+        iw, ih = 27.0, 13.0
+        ix = W - TR0 - 14.0 - iw
+        draw_battery_icon(sn(ix), sn(cy - ih / 2), iw, ih, self.pct, not self.low, self.low, a, self.scale,
+                          phase=None if self.low else self.phase)
+        pa = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(13.0, 0.5),
+              AppKit.NSForegroundColorAttributeName: ink}
+        ps = AppKit.NSString.stringWithString_("%d%%" % self.pct)
+        pz = ps.sizeWithAttributes_(pa)
+        pf = pa[AppKit.NSFontAttributeName]
+        ps.drawAtPoint_withAttributes_(P(sn(ix - 8.0 - pz.width), sn(cy - pf.capHeight() / 2 + pf.descender())), pa)
         AppKit.NSGraphicsContext.restoreGraphicsState()
 
 
 class ChargePill:
     """Briefly widens the notch (or hangs a small pill from the top edge) on every display."""
-    EAR = 72.0
+    EAR = 112.0
     EXPAND, HOLD, COLLAPSE = 0.38, 2.3, 0.32   # 3.0 s in all
 
     def __init__(self, host):
