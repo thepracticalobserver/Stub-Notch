@@ -10,8 +10,8 @@ OPTIONS = {
         "CFBundleName":               APP_NAME,
         "CFBundleDisplayName":        APP_NAME,
         "CFBundleIdentifier":         "com.james.upnext",
-        "CFBundleVersion":            "4.0.0",
-        "CFBundleShortVersionString": "4.0",
+        "CFBundleVersion":            "4.1.0",
+        "CFBundleShortVersionString": "4.1",
         "NSCalendarsUsageDescription":
             "Stub reads your calendar to show today's meetings.",
         "NSCalendarsFullAccessUsageDescription":
