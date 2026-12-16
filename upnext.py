@@ -1821,7 +1821,7 @@ class ChargeView(AppKit.NSView):
         ink = AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(col[0], col[1], col[2], a)
         # left: what is happening
         label = "Low Battery" if self.low else ("Fully Charged" if self.pct >= 100 else "Charging")
-        la = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(13.0, 0.62),
+        la = {AppKit.NSFontAttributeName: AppKit.NSFont.systemFontOfSize_weight_(13.0, AppKit.NSFontWeightRegular),
               AppKit.NSForegroundColorAttributeName: AppKit.NSColor.colorWithWhite_alpha_(1.0, a)}
         ls = AppKit.NSString.stringWithString_(label)
         lz = ls.sizeWithAttributes_(la)
