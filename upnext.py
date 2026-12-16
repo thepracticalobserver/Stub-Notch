@@ -1290,6 +1290,7 @@ body::-webkit-scrollbar {{ display: none; }}
 <div class="card">
   <div class="row" onclick="tg(this,'login:toggle')"><span class="name">Launch at login</span>{sw(login_enabled())}</div>
   <div class="row" onclick="tg(this,'haptics:toggle')"><span class="name">Haptic feedback</span>{sw(load_haptics())}</div>
+  <div class="row" onclick="tg(this,'lockwidget:toggle')"><span class="name">Lock screen widgets</span>{sw(lock_widget_enabled())}</div>
 </div>
 <div class="sec">Updates</div>
 <div class="card">
@@ -1305,7 +1306,7 @@ function tg(row, m) {{ row.querySelector('.sw').classList.toggle('on'); post(m);
 
 
 PREFS_W   = 260
-PREFS_H   = 486
+PREFS_H   = 522
 UPDATER = [None]      # the running Updater, so the preferences page can show its state
 NOTCH_MODE = True   # False = classic menu bar icon + popover
 POPOVER_W = 240
@@ -1499,6 +1500,13 @@ class PrefsActionHandler(AppKit.NSObject):
             set_login(not login_enabled())
         elif payload == "haptics:toggle":
             save_haptics(not load_haptics())
+        elif payload == "lockwidget:toggle":
+            Foundation.NSUserDefaults.standardUserDefaults().setBool_forKey_(not lock_widget_enabled(), LOCK_WIDGET_KEY)
+            try:
+                lw = self._delegate._lock
+                lw.on_tick()                       # switch it on or off right away
+            except Exception:
+                pass
         elif payload == "quit":
             AppKit.NSApp.terminate_(None)
         elif payload.startswith("pillfont:"):
@@ -1996,6 +2004,11 @@ def emoji_for(title):
 
 
 LOCK_WIDGET_KEY = "UpNextLockWidget"      # defaults key: set to NO to hide the lock screen widget
+
+
+def lock_widget_enabled():
+    ud = Foundation.NSUserDefaults.standardUserDefaults()
+    return ud.objectForKey_(LOCK_WIDGET_KEY) is None or bool(ud.boolForKey_(LOCK_WIDGET_KEY))
 
 
 def session_locked():
