@@ -1832,7 +1832,7 @@ class ChargeView(AppKit.NSView):
         ix = W - TR0 - 14.0 - iw
         draw_battery_icon(sn(ix), sn(cy - ih / 2), iw, ih, self.pct, not self.low, self.low, a, self.scale,
                           phase=None if self.low else self.phase)
-        pa = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(13.0, 0.5),
+        pa = {AppKit.NSFontAttributeName: AppKit.NSFont.monospacedDigitSystemFontOfSize_weight_(13.0, AppKit.NSFontWeightRegular),
               AppKit.NSForegroundColorAttributeName: ink}
         ps = AppKit.NSString.stringWithString_("%d%%" % self.pct)
         pz = ps.sizeWithAttributes_(pa)
