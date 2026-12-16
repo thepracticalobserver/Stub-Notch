@@ -2811,7 +2811,7 @@ class LockWidget:
         if ok:
             try:
                 self._build(fade)
-                self._log("lock widget: built (%s)" % why)
+                self._log("lock widget: built (%s) %s" % (why, self._describe()))
             except Exception as e:
                 self._log("lock widget: build failed (%s): %r" % (why, e))
         if old:
@@ -2821,6 +2821,40 @@ class LockWidget:
                 pass
             self._drop_card(old[2])
             self._sl.drop_space(old[1])
+
+    @objc.python_method
+    def _describe(self):
+        """One line for the log: every display, which one the widget was built on, the pointer, and the lock UI's own windows."""
+        try:
+            scs = AppKit.NSScreen.screens()
+            parts = []
+            for i, sc in enumerate(scs):
+                f = sc.frame()
+                num = sc.deviceDescription().get("NSScreenNumber")
+                parts.append("#%d id=%s %dx%d@(%d,%d)%s" % (i, num, f.size.width, f.size.height, f.origin.x, f.origin.y,
+                                                         " menubar" if sc == AppKit.NSScreen.mainScreen() else ""))
+            m = AppKit.NSEvent.mouseLocation()
+            out = "displays[%s] pointer(%d,%d) built-on #0" % ("; ".join(parts), m.x, m.y)
+            import ctypes
+            cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            cg.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
+            cg.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            raw = cg.CGWindowListCopyWindowInfo(1, 0)
+            if raw:
+                try:
+                    lw = []
+                    for w in objc.objc_object(c_void_p=raw):
+                        if str(w.get("kCGWindowOwnerName") or "") == "loginwindow":
+                            b = w["kCGWindowBounds"]
+                            lw.append("L%d %dx%d@(%d,%d)" % (int(w.get("kCGWindowLayer") or 0), b["Width"], b["Height"], b["X"], b["Y"]))
+                    out += " loginwindow[%s]" % ", ".join(lw[:8])
+                finally:
+                    cf.CFRelease(raw)
+            return out
+        except Exception as e:
+            return "describe failed: %r" % (e,)
 
     @objc.python_method
     def _geom(self):
