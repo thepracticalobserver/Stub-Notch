@@ -2377,7 +2377,7 @@ class LockView(AppKit.NSView):
         ring(cx, (pct or 0) / 100.0, red if low else (amber if mid else green), shimmer=bool(plugged))
         try:
             img = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_("bolt.fill" if plugged else "laptopcomputer", None)
-            cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(19.0 if plugged else 20.0, AppKit.NSFontWeightRegular)
+            cfg = AppKit.NSImageSymbolConfiguration.configurationWithPointSize_weight_(14.0 if plugged else 15.0, AppKit.NSFontWeightRegular)
             cfg = cfg.configurationByApplyingConfiguration_(
                 AppKit.NSImageSymbolConfiguration.configurationWithHierarchicalColor_(red if low else white))
             img = img.imageWithSymbolConfiguration_(cfg)
@@ -2421,7 +2421,7 @@ class LockView(AppKit.NSView):
             kx, ky = cx + r_ * math.cos(ang), cy + r_ * math.sin(ang)
             white.setFill()
             AppKit.NSBezierPath.bezierPathWithOvalInRect_(Foundation.NSMakeRect(kx - 4.2, ky - 4.2, 8.4, 8.4)).fill()
-            text(wtemp, 17.0, 0.55, white, cx, cy)
+            text(wtemp, 13.5, 0.55, white, cx, cy)
             if span_:
                 text("%d\u00b0" % round(lo), 12.5, 0.4, ink(0.75), cx - D / 2 + 5.0, cy - D / 2 - 11.0)
                 text("%d\u00b0" % round(hi), 12.5, 0.4, ink(0.75), cx + D / 2 - 5.0, cy - D / 2 - 11.0)
